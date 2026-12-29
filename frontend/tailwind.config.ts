@@ -1,0 +1,58 @@
+import type { Config } from "tailwindcss";
+
+export default {
+  content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  darkMode: ["class", '[data-theme="dark"]'],
+  theme: {
+    extend: {
+      colors: {
+        bg: {
+          DEFAULT: "var(--bg-background)",
+          surface: "var(--bg-surface)",
+        },
+        border: {
+          subtle: "var(--border-subtle)",
+        },
+        text: {
+          primary: "var(--text-primary)",
+          muted: "var(--text-muted)",
+          "on-pastel": "var(--text-on-pastel)",
+        },
+        btn: {
+          primary: "var(--btn-primary-bg)",
+          "primary-hover": "var(--btn-primary-hover)",
+        },
+        status: {
+          "danger-text": "var(--status-danger-text)",
+          "danger-fill": "var(--status-danger-fill)",
+          "success-text": "var(--status-success-text)",
+          "success-fill": "var(--status-success-fill)",
+          "warning-text": "var(--status-warning-text)",
+          "warning-fill": "var(--status-warning-fill)",
+          "info-text": "var(--status-info-text)",
+          "info-fill": "var(--status-info-fill)",
+        },
+        brand: {
+          red: "var(--brand-accent-red)",
+        },
+      },
+      fontFamily: {
+        heading: ["var(--font-heading-primary)"],
+        "heading-secondary": ["var(--font-heading-secondary)"],
+        body: ["var(--font-body)"],
+        chat: ["var(--font-chat)"],
+        mono: ["var(--font-mono)"],
+      },
+      borderRadius: {
+        bubble: "18px 18px 18px 4px",
+        card: "14px",
+        button: "10px",
+        pill: "9999px",
+      },
+      transitionTimingFunction: {
+        bell: "cubic-bezier(0.22, 1, 0.36, 1)",
+      },
+    },
+  },
+  plugins: [],
+} satisfies Config;

@@ -1,0 +1,97 @@
+@font-face {
+  font-family: "Fraunces";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: local("Fraunces Bold"), url("/fonts/fraunces/Fraunces-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: local("Plus Jakarta Sans"), url("/fonts/plus-jakarta-sans/PlusJakartaSans-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: local("Plus Jakarta Sans Medium"), url("/fonts/plus-jakarta-sans/PlusJakartaSans-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: local("Plus Jakarta Sans SemiBold"), url("/fonts/plus-jakarta-sans/PlusJakartaSans-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: local("Plus Jakarta Sans Bold"), url("/fonts/plus-jakarta-sans/PlusJakartaSans-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+  src: local("JetBrains Mono"), url("/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+:root {
+  --font-heading-primary: "Fraunces", Georgia, serif;
+  --font-heading-secondary: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-chat: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", monospace;
+
+  --radius-bubble: 18px 18px 18px 4px;
+  --radius-card: 14px;
+  --radius-button: 10px;
+  --radius-pill: 9999px;
+
+  --ease-bell: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root, [data-theme="light"] {
+  --bg-background: #FBF6EC;
+  --bg-surface: #FFFCF6;
+  --border-subtle: #EADFD0;
+  --text-primary: #2E2A27;
+  --text-muted: #655C56;
+  --btn-primary-bg: #FFCBA4;
+  --btn-primary-hover: #FFB98A;
+  --text-on-pastel: #2E2A27;
+  --status-danger-text: #A33A3A;
+  --status-danger-fill: #F4B6B0;
+  --status-success-text: #3C6642;
+  --status-success-fill: #BFD8B8;
+  --status-warning-text: #755600;
+  --status-warning-fill: #F5DC9A;
+  --status-info-text: #2D5A85;
+  --status-info-fill: #BBD3EA;
+  --brand-accent-red: #D9483B;
+}
+
+[data-theme="dark"] {
+  --bg-background: #121315;
+  --bg-surface: #1B1D21;
+  --border-subtle: #2C2F35;
+  --text-primary: #ECE9E4;
+  --text-muted: #A8A49E;
+  --btn-primary-bg: #8FB4D9;
+  --btn-primary-hover: #A6C4E3;
+  --text-on-pastel: #16181B;
+  --status-danger-text: #E09A9A;
+  --status-danger-fill: #E09A9A;
+  --status-success-text: #9CC5A1;
+  --status-success-fill: #9CC5A1;
+  --status-warning-text: #E3C888;
+  --status-warning-fill: #E3C888;
+  --status-info-text: #8FB4D9;
+  --status-info-fill: #8FB4D9;
+  --brand-accent-red: #E06D63;
+}

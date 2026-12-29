@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from ...domain.interfaces.model_registry import ModelRegistry, ModelInfo, ModelCategory
+from .ollama_adapter import OllamaAdapter
+from .llamacpp_adapter import LlamaCppAdapter
+
+log = logging.getLogger(__name__)
+
+
+class InMemoryModelRegistry(ModelRegistry):
+    def __init__(self):
+        self._models: dict[str, ModelInfo] = {}
+        self._ollama_adapters: list[OllamaAdapter] = []
+        self._llamacpp: Optional[LlamaCppAdapter] = None
+        self._category_overrides: dict[str, ModelCategory] = {}
+
+    def add_ollama(self, adapter: OllamaAdapter, pc_name: str = "main") -> None:
+        self._ollama_adapters.append(adapter)
+
+    def set_llamacpp(self, adapter: LlamaCppAdapter) -> None:
+        self._llamacpp = adapter
+
+    async def discover_models(self) -> list[ModelInfo]:
+        self._models.clear()
+        discovered = []
+
+        for adapter in self._ollama_adapters:
+            pc = adapter._pc_name
+            if not await adapter.is_available():
+                log.warning("Ollama at %s not available", pc,
+                           extra={"component": "model", "event": "discover_skip"})
+                continue
+
+            names = await adapter.list_models()
+            for name in names:
+                info = await adapter.get_model_info(name)
+                cat = self._category_overrides.get(name, ModelCategory.CHAT)
+                model = ModelInfo(
+                    name=name,
+                    category=cat,
+                    provider="ollama",
+                    pc_name=pc,
+                    size_bytes=info.get("size_bytes", 0),
+                    parameter_count=info.get("parameter_count", ""),
+                    context_length=info.get("context_length", 4096),
+                    supports_tools=info.get("supports_tools", False),
+                    quantization=info.get("quantization", ""),
+                )
+                key = f"{pc}:{name}"
+                self._models[key] = model
+                discovered.append(model)
+
+        if self._llamacpp and await self._llamacpp.is_available():
+            for dir_name, cat in [("chat", ModelCategory.CHAT), ("coding", ModelCategory.CODING)]:
+                for name in await self._llamacpp.list_models():
+                    info = await self._llamacpp.get_model_info(name)
+                    model = ModelInfo(
+                        name=name,
+                        category=cat,
+                        provider="llamacpp",
+                        pc_name="main",
+                        size_bytes=info.get("size_bytes", 0),
+                    )
+                    key = f"main:{name}"
+                    self._models[key] = model
+                    discovered.append(model)
+
+        log.info("Discovered %d models", len(discovered),
+                 extra={"component": "model", "event": "discover_complete"})
+        return discovered
+
+    async def get_model(self, name: str, pc: str = "main") -> Optional[ModelInfo]:
+        return self._models.get(f"{pc}:{name}")
+
+    async def get_available_models(self, category: ModelCategory) -> list[ModelInfo]:
+        return [m for m in self._models.values() if m.category == category]
+
+    async def set_model_category(self, name: str, category: ModelCategory) -> None:
+        self._category_overrides[name] = category
+        for key, model in self._models.items():
+            if model.name == name:
+                self._models[key] = ModelInfo(
+                    **{**model.__dict__, "category": category}
+                )
+
+    async def mark_busy(self, name: str, pc: str, user_id: str) -> None:
+        key = f"{pc}:{name}"
+        if key in self._models:
+            m = self._models[key]
+            self._models[key] = ModelInfo(**{**m.__dict__, "busy": True, "current_user": user_id})
+
+    async def mark_free(self, name: str, pc: str) -> None:
+        key = f"{pc}:{name}"
+        if key in self._models:
+            m = self._models[key]
+            self._models[key] = ModelInfo(**{**m.__dict__, "busy": False, "current_user": ""})
+
+    async def get_status(self) -> dict:
+        models = list(self._models.values())
+        chat_models = [m for m in models if m.category == ModelCategory.CHAT]
+        coding_models = [m for m in models if m.category == ModelCategory.CODING]
+        return {
+            "total": len(models),
+            "chat": {
+                "total": len(chat_models),
+                "available": [m.name for m in chat_models if not m.busy],
+                "busy": [{"name": m.name, "user": m.current_user, "pc": m.pc_name}
+                         for m in chat_models if m.busy],
+            },
+            "coding": {
+                "total": len(coding_models),
+                "available": [m.name for m in coding_models if not m.busy],
+                "busy": [{"name": m.name, "user": m.current_user, "pc": m.pc_name}
+                         for m in coding_models if m.busy],
+            },
+        }
+
+    def get_provider(self, model_name: str, pc: str = "main") -> Optional[OllamaAdapter | LlamaCppAdapter]:
+        key = f"{pc}:{model_name}"
+        info = self._models.get(key)
+        if not info:
+            return None
+        if info.provider == "ollama":
+            for adapter in self._ollama_adapters:
+                if adapter._pc_name == pc:
+                    return adapter
+        if info.provider == "llamacpp":
+            return self._llamacpp
+        return None
