@@ -3,7 +3,7 @@ import { useAuthStore } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Avatar } from "@/components/ui/Avatar";
-import { IconUser, IconSettings, IconDownload, IconUpload, IconCamera } from "@/components/icons";
+import { IconUser, IconSettings, IconDownload, IconUpload, IconCamera, IconShield } from "@/components/icons";
 
 const SNOOPY_AVATARS = [
   "/images/stickers/sticker-01-mascot-walkie.png",
@@ -16,7 +16,7 @@ const SNOOPY_AVATARS = [
 
 export function ProfilePage() {
   const { user } = useAuthStore();
-  const [activeTab, setActiveTab] = useState<"profile" | "settings">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "settings" | "privacy">("profile");
   const [displayName, setDisplayName] = useState(user?.display_name || "");
   const [email, setEmail] = useState(user?.email || "");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -172,6 +172,14 @@ export function ProfilePage() {
           >
             <IconSettings size={15} /> Settings
           </button>
+          <button
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-pill transition-all duration-200 ${
+              activeTab === "privacy" ? "bg-btn-primary text-text-on-pastel" : "text-text-muted hover:text-text-primary"
+            }`}
+            onClick={() => setActiveTab("privacy")}
+          >
+            <IconShield size={15} /> Privacy
+          </button>
         </div>
 
         {saved && (
@@ -251,7 +259,7 @@ export function ProfilePage() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === "settings" ? (
           <div className="bg-bg-surface rounded-[20px] p-6 space-y-5">
             <h3 className="text-base font-heading-secondary font-semibold text-text-primary">Preferences</h3>
 
@@ -299,8 +307,100 @@ export function ProfilePage() {
               </p>
             </div>
           </div>
-        )}
+        ) : activeTab === "privacy" ? (
+          <PrivacyPolicyPage />
+        ) : null}
       </div>
+    </div>
+  );
+}
+
+function PrivacyPolicyPage() {
+  return (
+    <div className="bg-bg-surface rounded-[20px] p-6 space-y-6">
+      <div>
+        <h3 className="text-lg font-heading font-bold text-text-primary">Privacy Policy</h3>
+        <p className="text-xs text-text-muted mt-1">Last updated: December 2026</p>
+      </div>
+
+      <PolicySection title="1. Overview">
+        Snoopy Chat is an offline-first, locally hosted AI chat application designed for home and private network use.
+        All data processing occurs entirely on your local machine and network. No data is transmitted to external
+        servers, cloud services, or third parties.
+      </PolicySection>
+
+      <PolicySection title="2. Data We Collect">
+        <ul className="list-disc pl-5 space-y-1.5 mt-2">
+          <li>Account information: username, display name, email address, and role</li>
+          <li>Authentication data: securely hashed passwords (never stored in plain text)</li>
+          <li>Chat messages and conversation history (stored locally in MongoDB)</li>
+          <li>Memory and knowledge graph data (stored locally in Neo4j)</li>
+          <li>Usage analytics: message counts, model usage, session times</li>
+          <li>Profile pictures you upload</li>
+          <li>Application logs for debugging and system health</li>
+        </ul>
+      </PolicySection>
+
+      <PolicySection title="3. Data Storage">
+        All data is stored locally on the host machine running Snoopy Chat. Databases (MongoDB, Neo4j)
+        run on your local network. Chat content, memories, and files never leave your machine. Backups
+        are stored in the local <code className="text-xs bg-bg px-1.5 py-0.5 rounded-[6px] font-mono">data/</code> directory.
+      </PolicySection>
+
+      <PolicySection title="4. AI Processing">
+        AI model inference runs entirely on your local hardware using Ollama. No prompts, messages,
+        or responses are sent to external AI services. Models are downloaded once and run offline.
+        Connected helper PCs process requests on your local network only.
+      </PolicySection>
+
+      <PolicySection title="5. What the Administrator Can See">
+        <ul className="list-disc pl-5 space-y-1.5 mt-2">
+          <li>Your username, display name, email, role, and account status</li>
+          <li>Sign-in times and approximate active time</li>
+          <li>Number of chats, messages, mode split, and models used</li>
+          <li>System logs (errors, warnings, component health)</li>
+        </ul>
+      </PolicySection>
+
+      <PolicySection title="6. What the Administrator Cannot See">
+        <ul className="list-disc pl-5 space-y-1.5 mt-2">
+          <li>Your passwords (hashed and salted)</li>
+          <li>Your chat message content or conversation history</li>
+          <li>Your memory or knowledge graph content</li>
+          <li>Your uploaded files or documents</li>
+        </ul>
+      </PolicySection>
+
+      <PolicySection title="7. Data Sharing">
+        Snoopy Chat does not share any data with third parties. There are no analytics trackers,
+        advertising networks, or external telemetry. The application enforces a strict Content Security
+        Policy (CSP) that blocks all external connections.
+      </PolicySection>
+
+      <PolicySection title="8. Data Retention & Deletion">
+        Your data is retained as long as your account exists. You can delete individual chats at any time.
+        An administrator can delete your account, which removes all associated data. Backups may retain
+        data until manually purged.
+      </PolicySection>
+
+      <PolicySection title="9. Security">
+        Authentication uses JWT tokens with secure HTTP-only cookies. Passwords are hashed using bcrypt.
+        All communication stays within your local network. No ports are exposed to the public internet
+        by default.
+      </PolicySection>
+
+      <PolicySection title="10. Contact">
+        For questions or concerns about your data, contact the system administrator of your Snoopy Chat instance.
+      </PolicySection>
+    </div>
+  );
+}
+
+function PolicySection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="border-b border-border-subtle pb-4 last:border-0 last:pb-0">
+      <h4 className="text-sm font-heading font-semibold text-text-primary mb-2">{title}</h4>
+      <div className="text-sm text-text-muted leading-relaxed">{children}</div>
     </div>
   );
 }

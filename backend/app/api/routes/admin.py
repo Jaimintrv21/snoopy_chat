@@ -156,6 +156,49 @@ async def admin_delete_user(request: Request) -> JSONResponse:
 
 
 @require_admin
+async def admin_models(request: Request) -> JSONResponse:
+    registry = request.app.state.model_registry
+    models_list = []
+    for key, m in registry._models.items():
+        models_list.append({
+            "name": m.name,
+            "category": m.category.value if hasattr(m.category, "value") else str(m.category),
+            "provider": m.provider,
+            "pc_name": m.pc_name,
+            "busy": m.busy,
+            "current_user": m.current_user,
+            "size_bytes": m.size_bytes,
+            "parameter_count": getattr(m, "parameter_count", ""),
+            "context_length": getattr(m, "context_length", 4096),
+            "quantization": getattr(m, "quantization", ""),
+            "instinct": getattr(m, "instinct", 1),
+        })
+    return JSONResponse({"models": models_list})
+
+
+@require_admin
+async def admin_set_instinct(request: Request) -> JSONResponse:
+    body = await request.json()
+    model_name = body.get("model", "")
+    pc_name = body.get("pc_name", "main")
+    instinct = int(body.get("instinct", 1))
+
+    if not model_name:
+        return JSONResponse({"error": "Model name required"}, status_code=400)
+    if instinct < 1 or instinct > 10:
+        return JSONResponse({"error": "Instinct must be 1-10"}, status_code=400)
+
+    registry = request.app.state.model_registry
+    await registry.set_instinct(model_name, pc_name, instinct)
+
+    await request.app.state.activity_log.record_event(
+        request.state.user["uid"], "admin_set_instinct",
+        {"model": model_name, "pc": pc_name, "instinct": instinct},
+    )
+    return JSONResponse({"ok": True})
+
+
+@require_admin
 async def admin_settings(request: Request) -> JSONResponse:
     if request.method == "GET":
         return JSONResponse(request.app.state.app_settings)
@@ -289,6 +332,8 @@ routes = [
     Route("/api/admin/users/{user_id}/activity", admin_user_activity),
     Route("/api/admin/users/{user_id}/reset-password", admin_reset_password, methods=["POST"]),
     Route("/api/admin/users/{user_id}", admin_delete_user, methods=["DELETE"]),
+    Route("/api/admin/models", admin_models),
+    Route("/api/admin/models/instinct", admin_set_instinct, methods=["PUT"]),
     Route("/api/admin/settings", admin_settings, methods=["GET", "PUT"]),
     Route("/api/admin/audit", admin_audit_log),
     Route("/api/admin/audit/export", admin_audit_export),

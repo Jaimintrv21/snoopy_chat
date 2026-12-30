@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, Fragment } from "react";
 import { api } from "../../../lib/api";
 import { IconClose, IconRefresh, IconPlus } from "../../../components/icons";
 
-type Tab = "overview" | "users" | "audit" | "logs" | "analytics" | "memory" | "connector";
+type Tab = "overview" | "users" | "models" | "audit" | "logs" | "analytics" | "memory" | "connector";
 
 interface OverviewData {
   total_users: number;
@@ -26,6 +26,7 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
   const tabs: { key: Tab; label: string }[] = [
     { key: "overview", label: "Overview" },
     { key: "users", label: "Users" },
+    { key: "models", label: "AI Models" },
     { key: "memory", label: "Memory" },
     { key: "connector", label: "Connector" },
     { key: "audit", label: "Audit" },
@@ -73,6 +74,7 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {tab === "overview" && <OverviewTab timeRange={timeRange} />}
         {tab === "users" && <UsersTab timeRange={timeRange} />}
+        {tab === "models" && <AdminModelsTab />}
         {tab === "audit" && <AuditTab timeRange={timeRange} />}
         {tab === "logs" && <LogsTab timeRange={timeRange} />}
         {tab === "analytics" && <AnalyticsTab timeRange={timeRange} />}
@@ -89,6 +91,211 @@ function StatCard({ label, value, sub }: { label: string; value: string | number
       <div className="text-xs text-text-muted mb-1">{label}</div>
       <div className="text-2xl font-heading font-bold text-text-primary">{value}</div>
       {sub && <div className="text-xs text-text-muted mt-1">{sub}</div>}
+    </div>
+  );
+}
+
+interface AdminModel {
+  name: string;
+  category: string;
+  provider: string;
+  pc_name: string;
+  busy: boolean;
+  current_user: string;
+  size_bytes: number;
+  parameter_count: string;
+  context_length: number;
+  quantization: string;
+  instinct: number;
+}
+
+interface PCModelGroup {
+  pc_name: string;
+  models: AdminModel[];
+}
+
+function AdminModelsTab() {
+  const [models, setModels] = useState<AdminModel[]>([]);
+  const [connectors, setConnectors] = useState<{ id: string; name: string; ip: string; port: number; status: string; is_online: boolean; parallel: number; models: { name: string; enabled: boolean }[] }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionMsg, setActionMsg] = useState("");
+
+  const fetchData = useCallback(async () => {
+    try {
+      const [modelsData, connectorsData] = await Promise.all([
+        api<{ models: AdminModel[] }>("/api/admin/models").catch(() => ({ models: [] })),
+        api<{ connectors: typeof connectors }>("/api/connectors").catch(() => ({ connectors: [] })),
+      ]);
+      setModels(modelsData.models || []);
+      setConnectors(connectorsData.connectors || []);
+    } catch {}
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { const i = setInterval(fetchData, 8000); return () => clearInterval(i); }, [fetchData]);
+
+  function flash(msg: string) { setActionMsg(msg); setTimeout(() => setActionMsg(""), 2500); }
+
+  async function handleCategoryChange(modelName: string, category: string) {
+    try {
+      await api("/api/models/category", { method: "PUT", body: JSON.stringify({ model: modelName, category }) });
+      flash(`${modelName} → ${category}`);
+      fetchData();
+    } catch { flash("Failed to change category"); }
+  }
+
+  async function handleToggleModel(pcId: string, modelName: string, enable: boolean) {
+    try {
+      const pc = connectors.find((c) => c.id === pcId);
+      if (!pc) return;
+      const updatedModels = pc.models.map((m) => m.name === modelName ? { ...m, enabled: enable } : m);
+      await api(`/api/connectors/${pcId}`, { method: "PUT", body: JSON.stringify({ models: updatedModels }) });
+      flash(`${modelName} ${enable ? "enabled" : "disabled"}`);
+      fetchData();
+    } catch { flash("Failed"); }
+  }
+
+  async function handleInstinctChange(modelName: string, pcName: string, instinct: number) {
+    try {
+      await api("/api/admin/models/instinct", { method: "PUT", body: JSON.stringify({ model: modelName, pc_name: pcName, instinct }) });
+      flash(`${modelName} instinct → ${instinct}`);
+      fetchData();
+    } catch { flash("Failed to set instinct"); }
+  }
+
+  async function handleParallelChange(pcId: string, parallel: number) {
+    try {
+      await api(`/api/connectors/${pcId}`, { method: "PUT", body: JSON.stringify({ parallel }) });
+      flash(`Parallel slots updated`);
+      fetchData();
+    } catch { flash("Failed"); }
+  }
+
+  const pcGroups: PCModelGroup[] = [];
+  const pcMap = new Map<string, AdminModel[]>();
+  for (const m of models) {
+    const arr = pcMap.get(m.pc_name) || [];
+    arr.push(m);
+    pcMap.set(m.pc_name, arr);
+  }
+  for (const [pc_name, pcModels] of pcMap) {
+    pcGroups.push({ pc_name, models: pcModels });
+  }
+
+  if (loading) return <div className="text-text-muted text-sm text-center py-12">Loading...</div>;
+
+  return (
+    <div className="space-y-6">
+      {actionMsg && <div className="px-4 py-2 rounded-pill bg-btn-primary/15 text-btn-primary text-sm text-center animate-fadeIn">{actionMsg}</div>}
+
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-sm font-heading font-semibold text-text-primary">AI Models</h3>
+          <p className="text-xs text-text-muted mt-0.5">{models.length} models across {pcGroups.length} PC{pcGroups.length !== 1 ? "s" : ""}</p>
+        </div>
+        <button onClick={fetchData} className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-pill bg-bg border border-border-subtle text-text-muted hover:text-text-primary transition-colors">
+          <IconRefresh size={12} /> Refresh
+        </button>
+      </div>
+
+      {pcGroups.length === 0 && (
+        <div className="text-center py-12">
+          <p className="text-text-muted text-sm">No models discovered</p>
+          <p className="text-text-muted/60 text-xs mt-1">Start Ollama or connect a helper PC</p>
+        </div>
+      )}
+
+      {pcGroups.map((group) => {
+        const connector = connectors.find((c) => c.name.toLowerCase() === group.pc_name.toLowerCase() || (group.pc_name === "main" && c.name === "main"));
+        return (
+          <div key={group.pc_name} className="bg-bg rounded-[16px] border border-border-subtle overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 bg-bg-surface/50 border-b border-border-subtle">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-[10px] bg-btn-primary/15 flex items-center justify-center">
+                  <span className="text-btn-primary text-xs font-bold">{group.pc_name === "main" ? "M" : group.pc_name.charAt(0).toUpperCase()}</span>
+                </div>
+                <div>
+                  <span className="text-sm font-medium text-text-primary">{group.pc_name === "main" ? "Main PC (Local)" : group.pc_name}</span>
+                  <span className="text-[11px] text-text-muted ml-2">{group.models.length} model{group.models.length !== 1 ? "s" : ""}</span>
+                </div>
+              </div>
+              {connector && (
+                <div className="flex items-center gap-2">
+                  <label className="text-[11px] text-text-muted">Parallel slots</label>
+                  <select
+                    value={connector.parallel}
+                    onChange={(e) => handleParallelChange(connector.id, parseInt(e.target.value))}
+                    className="bg-bg border border-border-subtle rounded-pill px-2 py-0.5 text-xs text-text-primary focus:outline-none"
+                  >
+                    {[1, 2, 3, 4, 5, 6, 8].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="divide-y divide-border-subtle/50">
+              {group.models.map((model) => {
+                const connectorModel = connector?.models.find((cm) => cm.name === model.name);
+                const isEnabled = connectorModel ? connectorModel.enabled : true;
+                return (
+                  <div key={model.name} className={`flex items-center gap-3 px-4 py-2.5 ${!isEnabled ? "opacity-50" : ""}`}>
+                    <span className={`w-2 h-2 rounded-pill shrink-0 ${model.busy ? "bg-status-warning-fill" : "bg-status-success-fill"}`} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-text-primary truncate">{model.name}</span>
+                        {model.busy && <span className="text-[10px] text-status-warning-text px-1.5 py-0.5 rounded-pill bg-status-warning-fill/15">Busy</span>}
+                        {!isEnabled && <span className="text-[10px] text-text-muted px-1.5 py-0.5 rounded-pill bg-bg-surface">Stopped</span>}
+                      </div>
+                      <div className="flex items-center gap-3 mt-0.5 text-[11px] text-text-muted">
+                        {model.parameter_count && <span>{model.parameter_count}</span>}
+                        {model.quantization && <span>{model.quantization}</span>}
+                        {model.size_bytes > 0 && <span>{(model.size_bytes / 1073741824).toFixed(1)} GB</span>}
+                        <span>ctx {model.context_length}</span>
+                      </div>
+                    </div>
+
+                    <select
+                      value={model.category}
+                      onChange={(e) => handleCategoryChange(model.name, e.target.value)}
+                      className={`text-[11px] px-2.5 py-1 rounded-pill border-0 font-medium focus:outline-none cursor-pointer ${
+                        model.category === "coding" ? "bg-blue-500/15 text-blue-400" : "bg-btn-primary/15 text-btn-primary"
+                      }`}
+                    >
+                      <option value="chat">Chat</option>
+                      <option value="coding">Coding</option>
+                    </select>
+
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[10px] text-text-muted whitespace-nowrap">Instinct</label>
+                      <select
+                        value={model.instinct || 1}
+                        onChange={(e) => handleInstinctChange(model.name, model.pc_name, parseInt(e.target.value))}
+                        className="bg-bg border border-border-subtle rounded-pill px-2 py-0.5 text-xs text-text-primary focus:outline-none cursor-pointer"
+                      >
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </div>
+
+                    {connector && (
+                      <button
+                        onClick={() => handleToggleModel(connector.id, model.name, !isEnabled)}
+                        className={`text-[11px] px-3 py-1 rounded-pill font-medium transition-colors ${
+                          isEnabled
+                            ? "bg-status-danger-fill/10 text-status-danger-text hover:bg-status-danger-fill/20"
+                            : "bg-status-success-fill/10 text-status-success-text hover:bg-status-success-fill/20"
+                        }`}
+                      >
+                        {isEnabled ? "Stop" : "Start"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

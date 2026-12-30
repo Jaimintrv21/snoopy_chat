@@ -12,18 +12,32 @@ function getInitials(username: string): string {
   return username.slice(0, 2).toUpperCase();
 }
 
-function hashHue(str: string): number {
+function hashCode(str: string): number {
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
     hash = str.charCodeAt(i) + ((hash << 5) - hash);
   }
-  return Math.abs(hash) % 360;
+  return Math.abs(hash);
 }
+
+const GRADIENT_PAIRS = [
+  ["#FF6B6B", "#EE5A24"],
+  ["#7C5CFC", "#A855F7"],
+  ["#3B82F6", "#06B6D4"],
+  ["#10B981", "#34D399"],
+  ["#F59E0B", "#F97316"],
+  ["#EC4899", "#F43F5E"],
+  ["#8B5CF6", "#6366F1"],
+  ["#14B8A6", "#059669"],
+  ["#E11D48", "#DB2777"],
+  ["#2563EB", "#7C3AED"],
+];
 
 export function Avatar({ userId, username = "", avatarUrl, size = 32, className = "" }: AvatarProps) {
   const [imgError, setImgError] = useState(false);
   const src = avatarUrl || (userId ? `/api/auth/avatar/${userId}` : "");
-  const hue = hashHue(userId || username);
+  const hash = hashCode(userId || username);
+  const gradientPair = GRADIENT_PAIRS[hash % GRADIENT_PAIRS.length]!;
 
   if (src && !imgError) {
     return (
@@ -45,8 +59,8 @@ export function Avatar({ userId, username = "", avatarUrl, size = 32, className 
       style={{
         width: size,
         height: size,
-        fontSize: size * 0.4,
-        background: `hsl(${hue}, 45%, 55%)`,
+        fontSize: size * 0.38,
+        background: `linear-gradient(135deg, ${gradientPair[0]}, ${gradientPair[1]})`,
       }}
     >
       {getInitials(username || "?")}

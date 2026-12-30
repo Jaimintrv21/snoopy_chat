@@ -38,8 +38,18 @@ async def upload_skill(request: Request) -> JSONResponse:
         if len(data) > MAX_UPLOAD_SIZE:
             return JSONResponse({"error": f"File too large (max {MAX_UPLOAD_SIZE // 1024 // 1024} MB)"}, status_code=400)
 
-        # .skill files are just ZIP archives
-        result = validate_zip(data)
+        import zipfile, io
+        if zipfile.is_zipfile(io.BytesIO(data)):
+            result = validate_zip(data)
+        else:
+            try:
+                text = data.decode("utf-8")
+                if text.strip().startswith("---"):
+                    result = validate_folder({"SKILL.md": text})
+                else:
+                    return JSONResponse({"error": "File must be a .zip archive or a SKILL.md text file starting with --- frontmatter"}, status_code=400)
+            except UnicodeDecodeError:
+                return JSONResponse({"error": "File is not a valid zip archive or text file"}, status_code=400)
 
     elif "application/json" in content_type:
         body = await request.json()

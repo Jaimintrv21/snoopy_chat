@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { IconCopy, IconThumbUp, IconThumbDown, IconRefresh, IconCheck } from "@/components/icons";
 import { MarkdownContent } from "./MarkdownContent";
 import { Avatar } from "@/components/ui/Avatar";
@@ -137,12 +137,57 @@ function ActionButton({ onClick, title, children, active, activeClass }: {
   );
 }
 
+const THINKING_LINES = [
+  "Hmm, let me think about that...",
+  "Brewing some thoughts locally...",
+  "Running on pure local power...",
+  "No cloud, no problem...",
+  "Crunching numbers on your hardware...",
+  "One sec, neurons firing...",
+  "Let me cook this up...",
+  "Thinking at the speed of local...",
+  "Your GPU goes brr...",
+  "Processing... no data left behind...",
+  "On it, give me a moment...",
+  "Consulting my local brain cells...",
+  "Zero latency to the cloud, literally...",
+  "Working on it, offline and proud...",
+  "Snoopy is on the case...",
+  "Hold tight, magic incoming...",
+  "Assembling the perfect answer...",
+  "Almost there, patience is a virtue...",
+  "Thinking harder than a CPU fan...",
+  "Fetching from... oh wait, it's all local...",
+];
+
 function ThinkingDots() {
+  const [lineIndex, setLineIndex] = useState(() => Math.floor(Math.random() * THINKING_LINES.length));
+  const [fade, setFade] = useState(true);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setFade(false);
+      setTimeout(() => {
+        setLineIndex((i) => (i + 1) % THINKING_LINES.length);
+        setFade(true);
+      }, 200);
+    }, 2000);
+    return () => clearInterval(interval);
+  }, []);
+
   return (
-    <div className="flex items-center gap-1.5 py-2">
-      <span className="w-2 h-2 rounded-full bg-btn-primary/60 animate-[dotBounce_1.2s_ease-in-out_infinite]" />
-      <span className="w-2 h-2 rounded-full bg-btn-primary/60 animate-[dotBounce_1.2s_ease-in-out_0.2s_infinite]" />
-      <span className="w-2 h-2 rounded-full bg-btn-primary/60 animate-[dotBounce_1.2s_ease-in-out_0.4s_infinite]" />
+    <div className="flex items-center gap-3 py-2">
+      <div className="flex items-center gap-1">
+        <span className="thinking-dot thinking-dot-1" />
+        <span className="thinking-dot thinking-dot-2" />
+        <span className="thinking-dot thinking-dot-3" />
+      </div>
+      <span
+        className="text-sm text-text-muted italic transition-opacity duration-200"
+        style={{ opacity: fade ? 1 : 0 }}
+      >
+        {THINKING_LINES[lineIndex]}
+      </span>
     </div>
   );
 }

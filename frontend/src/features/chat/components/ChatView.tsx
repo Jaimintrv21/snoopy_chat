@@ -41,7 +41,7 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
   const modes = [
     { key: "chat" as const, label: "Chat", icon: <IconChatIcon size={14} />, desc: "General conversation with your local AI" },
     { key: "code" as const, label: "Code", icon: <IconCode size={14} />, desc: "Get help writing, debugging, and explaining code" },
-    { key: "agent" as const, label: "Agent", icon: <IconRobot size={14} />, badge: "Alpha", desc: "Autonomous coding agent that can edit files and run commands" },
+    { key: "agent" as const, label: "Agent", icon: <IconRobot size={14} />, badge: "Coming Soon", desc: "Autonomous coding agent that can edit files and run commands", disabled: true },
   ];
 
   const activeMode = modes.find(m => m.key === mode)!;
@@ -79,7 +79,7 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
   function autoResize() {
     const ta = textareaRef.current;
     if (!ta) return;
-    ta.style.height = "auto";
+    ta.style.height = "0";
     ta.style.height = Math.min(ta.scrollHeight, 160) + "px";
   }
 
@@ -386,139 +386,143 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
       {/* Composer */}
       <div className="px-4 py-4">
         <form onSubmit={handleSend} className="max-w-3xl mx-auto">
-          <div className="flex items-end gap-2 bg-bg-surface border border-border-subtle rounded-pill px-3 py-2">
-            {/* Mode dropdown */}
-            <div ref={dropdownRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setModeOpen(!modeOpen)}
-                className={`flex items-center gap-1.5 h-9 px-3 rounded-pill text-xs font-medium transition-all duration-200 ${
-                  mode === "agent" ? "bg-status-warning-fill/20 text-status-warning-text" : "bg-btn-primary/10 text-btn-primary"
-                }`}
-              >
-                {activeMode.icon}
-                <span>{activeMode.label}</span>
-                {activeMode.badge && (
-                  <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-px rounded-pill bg-status-warning-fill/20 text-status-warning-text leading-tight">
-                    {activeMode.badge}
-                  </span>
-                )}
-                <IconChevronDown size={12} className={`transition-transform duration-200 ${modeOpen ? "rotate-180" : ""}`} />
-              </button>
+          <div className="bg-bg-surface border border-border-subtle rounded-2xl shadow-[0_0_20px_rgba(99,102,241,0.08)]">
+            {/* Textarea row */}
+            <div className="flex items-end gap-2 px-3 py-2">
+              <div className="flex-1 relative min-w-0">
+                <SlashAutocomplete
+                  text={input}
+                  onSelect={(name) => setInput(`/${name} `)}
+                  visible={showAutocomplete}
+                />
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  rows={1}
+                  onChange={(e) => { setInput(e.target.value); handleInputChange(e.target.value); autoResize(); }}
+                  onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend(e as unknown as FormEvent);
+                    }
+                  }}
+                  placeholder={mode === "code" ? "Describe the code task..." : "Ask anything..."}
+                  className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none py-2 px-1 resize-none overflow-y-auto leading-relaxed"
+                  style={{ maxHeight: 160 }}
+                />
+              </div>
 
-              {modeOpen && (
-                <div className="absolute bottom-full left-0 mb-2 w-72 bg-bg-surface border border-border-subtle rounded-xl shadow-lg overflow-hidden animate-fadeIn z-50">
-                  {modes.map(m => (
-                    <button
-                      key={m.key}
-                      type="button"
-                      onClick={() => { setMode(m.key); setModeOpen(false); }}
-                      className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${
-                        mode === m.key ? "bg-btn-primary/10" : "hover:bg-bg"
-                      }`}
-                    >
-                      <span className={`mt-0.5 shrink-0 ${mode === m.key ? (m.key === "agent" ? "text-status-warning-text" : "text-btn-primary") : "text-text-muted"}`}>
-                        {m.icon}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`text-sm font-medium ${mode === m.key ? "text-text-primary" : "text-text-secondary"}`}>{m.label}</span>
-                          {m.badge && (
-                            <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-px rounded-pill bg-status-warning-fill/20 text-status-warning-text leading-tight">
-                              {m.badge}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-text-muted mt-0.5 leading-snug">{m.desc}</p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  className="shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-status-danger-fill text-text-on-pastel hover:opacity-90 transition-all active:scale-95"
+                  title="Stop generating"
+                >
+                  <IconStop size={16} />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-btn-primary text-text-on-pastel hover:bg-btn-primary-hover transition-all active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed"
+                  title="Send message"
+                >
+                  <IconSend size={16} />
+                </button>
               )}
             </div>
 
-            {/* Model selector */}
-            {availableModels.length > 0 && (
-              <div ref={modelDropdownRef} className="relative shrink-0">
+            {/* Bottom toolbar */}
+            <div className="flex items-center justify-between px-3 py-1.5">
+              {/* Left: Mode selector */}
+              <div ref={dropdownRef} className="relative shrink-0">
                 <button
                   type="button"
-                  onClick={() => setModelOpen(!modelOpen)}
-                  className="flex items-center gap-1 h-9 px-2.5 rounded-pill text-[11px] font-mono text-text-muted hover:text-text-primary transition-colors truncate max-w-[140px]"
-                  title={selectedModel || "Auto"}
+                  onClick={() => setModeOpen(!modeOpen)}
+                  className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-btn-primary bg-btn-primary/10 shadow-[0_0_8px_rgba(99,102,241,0.15)] hover:shadow-[0_0_12px_rgba(99,102,241,0.25)] transition-all duration-200"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-status-success-fill shrink-0" />
-                  <span className="truncate">{selectedModel || "Auto"}</span>
-                  <IconChevronDown size={10} className={`shrink-0 transition-transform duration-200 ${modelOpen ? "rotate-180" : ""}`} />
+                  {activeMode.icon}
+                  <span>{activeMode.label}</span>
+                  <IconChevronDown size={10} className={`transition-transform duration-200 ${modeOpen ? "rotate-180" : ""}`} />
                 </button>
 
-                {modelOpen && (
-                  <div className="absolute bottom-full left-0 mb-2 w-56 bg-bg-surface border border-border-subtle rounded-xl shadow-lg overflow-hidden animate-fadeIn z-50 max-h-60 overflow-y-auto scrollbar-thin">
-                    <button
-                      type="button"
-                      onClick={() => { setSelectedModel(""); setModelOpen(false); }}
-                      className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors ${!selectedModel ? "bg-btn-primary/10 text-btn-primary" : "text-text-muted hover:bg-bg"}`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-status-success-fill" />
-                      Auto
-                    </button>
-                    {availableModels.map(m => (
-                      <button
-                        key={m.name}
-                        type="button"
-                        onClick={() => { setSelectedModel(m.name); setModelOpen(false); }}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${selectedModel === m.name ? "bg-btn-primary/10 text-btn-primary" : "text-text-primary hover:bg-bg"}`}
-                      >
-                        <span className="truncate font-mono">{m.name}</span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-pill shrink-0 ${m.category === "coding" ? "bg-blue-500/15 text-blue-400" : "bg-btn-primary/15 text-btn-primary"}`}>{m.category}</span>
-                      </button>
-                    ))}
+                {modeOpen && (
+                  <div className="absolute bottom-full left-0 mb-2 w-72 bg-bg-surface border border-border-subtle rounded-xl shadow-lg overflow-hidden animate-fadeIn z-50">
+                    {modes.map(m => {
+                      const isDisabled = "disabled" in m && m.disabled;
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          onClick={() => { if (!isDisabled) { setMode(m.key); setModeOpen(false); } }}
+                          className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${
+                            isDisabled ? "opacity-50 cursor-not-allowed" : mode === m.key ? "bg-btn-primary/10" : "hover:bg-bg"
+                          }`}
+                        >
+                          <span className={`mt-0.5 shrink-0 ${isDisabled ? "text-text-muted" : mode === m.key ? "text-btn-primary" : "text-text-muted"}`}>
+                            {m.icon}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-sm font-medium ${isDisabled ? "text-text-muted" : mode === m.key ? "text-text-primary" : "text-text-secondary"}`}>{m.label}</span>
+                              {m.badge && (
+                                <span className={`text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-pill leading-tight ${
+                                  isDisabled ? "bg-text-muted/15 text-text-muted" : "bg-status-warning-fill/20 text-status-warning-text"
+                                }`}>
+                                  {m.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-text-muted mt-0.5 leading-snug">{m.desc}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
-            )}
 
-            <div className="flex-1 relative min-w-0">
-              <SlashAutocomplete
-                text={input}
-                onSelect={(name) => setInput(`/${name} `)}
-                visible={showAutocomplete}
-              />
-              <textarea
-                ref={textareaRef}
-                value={input}
-                rows={1}
-                onChange={(e) => { setInput(e.target.value); handleInputChange(e.target.value); autoResize(); }}
-                onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend(e as unknown as FormEvent);
-                  }
-                }}
-                placeholder={mode === "agent" ? "Describe the task for the coding agent..." : mode === "code" ? "Describe the code task..." : "Ask anything..."}
-                className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none py-2 px-2 resize-none overflow-y-auto"
-                style={{ maxHeight: 160 }}
-              />
+              {/* Right: Model selector + status */}
+              <div className="flex items-center gap-2">
+                <div ref={modelDropdownRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setModelOpen(!modelOpen)}
+                    className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-mono text-text-muted hover:text-text-primary hover:bg-bg/50 transition-all truncate max-w-[160px]"
+                    title={selectedModel || "Auto"}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-status-success-fill shrink-0" />
+                    <span className="truncate">{selectedModel || "Auto"}</span>
+                    <IconChevronDown size={10} className={`shrink-0 transition-transform duration-200 ${modelOpen ? "rotate-180" : ""}`} />
+                  </button>
+
+                  {modelOpen && (
+                    <div className="absolute bottom-full right-0 mb-2 w-56 bg-bg-surface border border-border-subtle rounded-xl shadow-lg overflow-hidden animate-fadeIn z-50 max-h-60 overflow-y-auto scrollbar-thin">
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedModel(""); setModelOpen(false); }}
+                        className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors ${!selectedModel ? "bg-btn-primary/10 text-btn-primary" : "text-text-muted hover:bg-bg"}`}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-status-success-fill" />
+                        Auto
+                      </button>
+                      {availableModels.map(m => (
+                        <button
+                          key={m.name}
+                          type="button"
+                          onClick={() => { setSelectedModel(m.name); setModelOpen(false); }}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${selectedModel === m.name ? "bg-btn-primary/10 text-btn-primary" : "text-text-primary hover:bg-bg"}`}
+                        >
+                          <span className="truncate font-mono">{m.name}</span>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-pill shrink-0 ${m.category === "coding" ? "bg-blue-500/15 text-blue-400" : "bg-btn-primary/15 text-btn-primary"}`}>{m.category}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-
-            {streaming ? (
-              <button
-                type="button"
-                onClick={handleStop}
-                className="shrink-0 w-9 h-9 flex items-center justify-center rounded-pill bg-status-danger-fill text-text-on-pastel hover:opacity-90 transition-all active:scale-95 mb-0.5"
-                title="Stop generating"
-              >
-                <IconStop size={16} />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!input.trim()}
-                className="shrink-0 w-9 h-9 flex items-center justify-center rounded-pill bg-btn-primary text-text-on-pastel hover:bg-btn-primary-hover transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed mb-0.5"
-                title="Send message"
-              >
-                <IconSend size={16} />
-              </button>
-            )}
           </div>
         </form>
       </div>

@@ -25,6 +25,7 @@ class ModelInfo:
     loaded: bool = False
     busy: bool = False
     current_user: str = ""
+    instinct: int = 1
 
 
 class ModelRegistry(ABC):
@@ -42,6 +43,10 @@ class ModelRegistry(ABC):
 
     @abstractmethod
     async def set_model_category(self, name: str, category: ModelCategory) -> None:
+        ...
+
+    @abstractmethod
+    async def set_instinct(self, name: str, pc: str, instinct: int) -> None:
         ...
 
     @abstractmethod

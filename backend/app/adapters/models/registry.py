@@ -119,6 +119,12 @@ class InMemoryModelRegistry(ModelRegistry):
                     **{**model.__dict__, "category": category}
                 )
 
+    async def set_instinct(self, name: str, pc: str, instinct: int) -> None:
+        key = f"{pc}:{name}"
+        if key in self._models:
+            m = self._models[key]
+            self._models[key] = ModelInfo(**{**m.__dict__, "instinct": max(1, min(instinct, 10))})
+
     async def mark_busy(self, name: str, pc: str, user_id: str) -> None:
         key = f"{pc}:{name}"
         if key in self._models:
