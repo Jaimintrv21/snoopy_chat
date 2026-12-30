@@ -92,9 +92,23 @@ async def queue_status(request: Request) -> JSONResponse:
     return JSONResponse(queue.get_status())
 
 
+@require_auth
+async def model_pulse(request: Request) -> JSONResponse:
+    registry = request.app.state.model_registry
+    freed = await registry.cleanup_stale(timeout=60.0)
+    status = await registry.get_status()
+    online = await request.app.state.activity_log.get_online_users()
+    return JSONResponse({
+        "models": status,
+        "online_users": len(set(u["user_id"] for u in online)),
+        "freed": freed,
+    })
+
+
 routes = [
     Route("/api/models", list_models),
     Route("/api/models/status", model_status),
+    Route("/api/models/pulse", model_pulse),
     Route("/api/models/category", set_category, methods=["PUT"]),
     Route("/api/models/preload", preload_model, methods=["POST"]),
     Route("/api/models/queue", queue_status),

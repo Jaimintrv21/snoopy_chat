@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Optional
 
 from ...domain.interfaces.model_registry import ModelRegistry, ModelInfo, ModelCategory
@@ -129,13 +130,24 @@ class InMemoryModelRegistry(ModelRegistry):
         key = f"{pc}:{name}"
         if key in self._models:
             m = self._models[key]
-            self._models[key] = ModelInfo(**{**m.__dict__, "busy": True, "current_user": user_id})
+            self._models[key] = ModelInfo(**{**m.__dict__, "busy": True, "current_user": user_id, "busy_since": time.time()})
 
     async def mark_free(self, name: str, pc: str) -> None:
         key = f"{pc}:{name}"
         if key in self._models:
             m = self._models[key]
-            self._models[key] = ModelInfo(**{**m.__dict__, "busy": False, "current_user": ""})
+            self._models[key] = ModelInfo(**{**m.__dict__, "busy": False, "current_user": "", "busy_since": 0.0})
+
+    async def cleanup_stale(self, timeout: float = 60.0) -> list[str]:
+        now = time.time()
+        freed = []
+        for key, m in list(self._models.items()):
+            if m.busy and m.busy_since > 0 and (now - m.busy_since) > timeout:
+                self._models[key] = ModelInfo(**{**m.__dict__, "busy": False, "current_user": "", "busy_since": 0.0})
+                freed.append(m.name)
+                log.info("Auto-freed stale model %s (busy %.0fs)", m.name, now - m.busy_since,
+                         extra={"component": "model", "event": "stale_cleanup"})
+        return freed
 
     async def get_status(self) -> dict:
         models = list(self._models.values())

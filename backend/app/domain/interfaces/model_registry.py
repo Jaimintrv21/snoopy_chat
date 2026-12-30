@@ -26,6 +26,7 @@ class ModelInfo:
     busy: bool = False
     current_user: str = ""
     instinct: int = 1
+    busy_since: float = 0.0
 
 
 class ModelRegistry(ABC):

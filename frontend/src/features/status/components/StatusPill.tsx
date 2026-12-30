@@ -14,20 +14,25 @@ export function StatusPill() {
 
   useEffect(() => {
     let eventSource: EventSource | null = null;
+    let inFlight = false;
 
-    async function fetchStatus() {
+    async function pulse() {
+      if (inFlight) return;
+      inFlight = true;
       try {
-        const res = await fetch("/api/models/status", { credentials: "same-origin" });
+        const res = await fetch("/api/models/pulse", { credentials: "same-origin" });
         if (res.ok) {
           const data = await res.json();
           setStatus(data.models);
           setOnlineCount(data.online_users);
         }
-      } catch {}
+      } catch {} finally {
+        inFlight = false;
+      }
     }
 
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 10000);
+    pulse();
+    const interval = setInterval(pulse, 1000);
 
     try {
       eventSource = new EventSource("/api/sse/status");
