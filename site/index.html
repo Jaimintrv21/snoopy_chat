@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snoopy Chat: an AI chat that stays home</title>
+<meta name="description" content="Snoopy Chat is an offline AI chat and coding app for home computers, currently in development.">
+<meta property="og:title" content="Snoopy Chat: an AI chat that stays home">
+<meta property="og:description" content="An offline AI chat and coding app for home computers, in development.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='12' y='1' rx='2' fill='%238FB4D9'/%3E%3Crect x='4' y='14' width='8' height='2' fill='%238FB4D9'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<style>
+:root{--win:#f4f2e6;--ink:#1f1f1c;--edge:#0a4bc2;--ok:#2f6b2a;--link:#8a2f10;--shade:rgba(0,0,0,0)}
+:root[data-theme=dark]{--win:#1d222b;--ink:#eceae2;--edge:#3567b8;--ok:#9cd08f;--link:#ffb08f;--shade:rgba(4,10,32,.68)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--ink);font:15px/1.6 Tahoma,Verdana,sans-serif;padding-bottom:56px;background:#4f8fd8}
+h1,h2{font-family:"Pixelify Sans","Courier New",monospace;line-height:1.1}a{color:var(--link)}
+button{font:inherit;cursor:pointer}:focus-visible{outline:3px dashed #f0a830;outline-offset:2px}
+#wall{position:fixed;inset:-4vh -4vw;z-index:-1;background:url(bg.jpg) center bottom/cover;will-change:transform}
+#wall::after{content:"";position:absolute;inset:0;background:var(--shade);transition:background .4s}
+.wrap{max-width:1040px;margin:auto;padding:0 12px}
+.win{background:var(--win);border:3px solid var(--edge);border-top:0;border-radius:10px 10px 3px 3px;box-shadow:0 14px 28px rgba(0,20,60,.35);margin:14px 0;min-width:0;overflow:hidden}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:linear-gradient(#3b93ff,#0a5be0 18%,#0553d2 80%,#0340a8);color:#fff;text-shadow:1px 1px 1px #022a6e;padding:4px 6px 4px 10px;font-weight:700;font-size:14px}
+.bar i{display:flex;gap:4px}.bar button{width:26px;height:26px;padding:0;border:1px solid #fff;border-radius:5px;background:#2b6fe0;color:#fff;font-weight:700;line-height:1}.bar button.x{background:#d8532f}
+.in{padding:16px 18px}.min-on .in{display:none}.in>:first-child{margin-top:0}.in>:last-child{margin-bottom:0}
+.btn{font-weight:700;color:#141414;background:linear-gradient(#fff,#ece9d8);border:1px solid #00306e;border-radius:4px;box-shadow:inset 0 -2px 0 #c9c5b2;padding:8px 15px;text-decoration:none;display:inline-block}
+.btn:hover{box-shadow:inset 0 0 0 2px #f0a830}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 22px;align-items:start}.grid>.win{grid-column:span 3}.grid>.third{grid-column:span 2}.grid>.wide{grid-column:span 6}
+h1{font-size:clamp(34px,6vw,62px);margin:0 0 10px;text-wrap:balance}
+h2{display:inline-block;font-size:clamp(23px,4vw,34px);margin:56px 0 4px;background:var(--win);border:3px solid var(--edge);border-radius:8px;padding:8px 16px}
+.hero{max-width:640px;padding-top:4vh}
+ul{margin:0;padding-left:20px}li.ok::marker{content:"✔  ";color:var(--ok)}li.no::marker{content:"☐  "}ol{columns:2;margin:0;padding-left:24px}
+@media(max-width:760px){.grid>.win,.grid>.third,.grid>.wide{grid-column:span 6}}
+@media(max-width:480px){ol{columns:1}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#lapsec{height:260vh;height:260svh;position:relative}
+#pin{position:sticky;top:0;height:calc(100vh - 42px);height:calc(100svh - 42px);overflow:hidden;perspective:1500px;touch-action:pan-y;cursor:grab}
+#rig{position:absolute;left:50%;top:66%;transform-style:preserve-3d;pointer-events:none}
+.face{position:absolute;left:calc(var(--w)/-2);width:var(--w);border-radius:12px}
+#base{top:calc(var(--d)/-2);height:var(--d);transform:rotateX(90deg);background:linear-gradient(#aab0b8,#d9dde2);border:2px solid #7c828b}
+#keys{position:absolute;left:5%;right:5%;top:9%;height:52%;display:grid;grid-template-columns:repeat(14,1fr);grid-auto-rows:1fr;gap:3px}
+#keys b{background:#2b2f36;border-radius:3px}#keys b:last-child{grid-column:4/12}
+#pad{position:absolute;left:34%;width:32%;bottom:6%;height:28%;border:2px solid #8a9099;border-radius:6px}
+#front{top:0;height:14px;border-radius:0 0 10px 10px;transform:translateZ(calc(var(--d)/2));background:#8d939c}
+#lid{position:absolute;left:calc(var(--w)/-2);top:calc(var(--h)*-1 - 5px);width:var(--w);height:var(--h);transform-origin:50% 100%;transform-style:preserve-3d}
+#lid>div{position:absolute;inset:0;border-radius:12px 12px 4px 4px;backface-visibility:hidden}
+#inner{background:#15171b;padding:10px;transform:translateZ(1px)}
+#outer{background:linear-gradient(135deg,#dfe3e8,#9aa1ab);transform:rotateX(180deg) translateZ(1px);display:grid;place-items:center;font:700 22px "Pixelify Sans","Courier New",monospace;color:#3a3f47}
+#shadow{position:absolute;left:calc(var(--w)*-.56);width:calc(var(--w)*1.12);top:calc(var(--d)/-2);height:var(--d);transform:translateY(22px) rotateX(90deg);border-radius:30px;background:rgba(10,30,10,.35);box-shadow:0 0 34px 22px rgba(10,30,10,.35)}
+#inner::after{content:"";position:absolute;inset:10px;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,.13),rgba(255,255,255,0) 42%)}
+#toast{position:fixed;z-index:6;right:10px;bottom:52px;max-width:260px;background:#ffffe1;color:#111;border:1px solid #000;border-radius:8px;padding:8px 12px;font-size:13px;box-shadow:0 6px 16px rgba(0,0,0,.3);opacity:0;transform:translateY(10px);pointer-events:none;transition:.3s}
+#toast.on{opacity:1;transform:none}
+.win{transition:opacity .5s ease,transform .5s cubic-bezier(.2,.8,.2,1)}.win.wait{opacity:0;transform:translateY(26px)}
+#hint{transition:opacity .4s}
+#lid>#edge{inset:auto 8px;top:-4px;height:9px;border-radius:3px;background:#9aa1ab;transform:rotateX(90deg);backface-visibility:visible}
+#screen{pointer-events:auto;cursor:auto;height:100%;display:flex;flex-direction:column;background:url(bg.jpg) center/cover;font-size:13px;line-height:1.45;color:#111;overflow:hidden}
+#icons{display:flex;gap:6px;padding:6px}#icons button{background:rgba(255,255,255,.88);border:1px solid #00306e;border-radius:5px;padding:3px 9px;font-size:12px;font-weight:700;color:#111}
+#app{flex:1;min-height:0;margin:0 8px;background:#fff;border:2px solid #0a4bc2;border-radius:6px 6px 0 0;display:flex;flex-direction:column}
+#app header{background:#0a5be0;color:#fff;padding:2px 8px;font-weight:700;font-size:12px}
+#log{flex:1;min-height:0;overflow:auto;padding:6px 8px;font-family:"Courier New",monospace;white-space:pre-wrap;overscroll-behavior:contain}
+#ask{display:flex;gap:4px;padding:4px}#ask input{flex:1;min-width:0;font:inherit;border:1px solid #7f9db9;padding:3px 6px}#ask button{font-size:12px;padding:2px 10px}
+#status{display:flex;justify-content:space-between;gap:6px;background:#245edb;color:#fff;font-size:11px;padding:3px 8px}
+#hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:max-content;max-width:94%;background:#ffffe1;color:#111;border:1px solid #000;border-radius:8px;padding:5px 12px;font-size:12px;text-align:center}
+
+#yard{height:300px;perspective:900px;touch-action:pan-y;cursor:grab;position:relative;overflow:hidden}
+#house{position:absolute;left:50%;top:60%;transform-style:preserve-3d}
+#house div{position:absolute;backface-visibility:visible}
+.wall{width:var(--fw);height:100px;margin:-50px 0 0 calc(var(--fw)/-2);background:#f3e7cf;border:2px solid #8a6f4a}
+.wall u{position:absolute;width:30px;height:30px;top:24px;background:#4b6f96;border:3px solid #fff;text-decoration:none;transition:.3s}
+.wall s{position:absolute;width:30px;height:56px;bottom:0;left:calc(50% - 15px);background:#8a4a2a;border-radius:14px 14px 0 0}
+.lit .wall u{background:#ffd86b;box-shadow:0 0 18px 5px #ffcf4d}
+#house .roof{width:180px;height:86px;left:-90px;top:-110px;transform-origin:50% 0;background:repeating-linear-gradient(#b8482a 0 10px,#9d3a20 10px 13px)}
+#house .gable{width:120px;height:60px;left:-60px;top:-110px;background:#e6d5b4;clip-path:polygon(50% 0,100% 100%,0 100%)}
+#house .lawn{width:250px;height:220px;left:-125px;top:-60px;background:#6fae4a;border-radius:50%}
+
+.task{position:fixed;z-index:5;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;height:42px;padding-right:10px;background:linear-gradient(#3f8cf3,#245edb 12%,#245edb 85%,#1941a5);color:#fff}
+#start{align-self:stretch;border:0;padding:0 22px 0 14px;border-radius:0 14px 14px 0;background:linear-gradient(#5eb95e,#3a9a3a 20%,#2f862f);color:#fff;font:italic 700 18px Tahoma,sans-serif;text-shadow:1px 1px 2px #000}
+#chips{flex:1;display:flex;gap:6px;overflow-x:auto;min-width:0}#chips button,#theme{white-space:nowrap;font-size:12px;padding:4px 10px}#chips button{background:#3b7ef0;color:#fff;border:1px solid #9cc0ff;border-radius:4px}
+#clock{font-size:12px;white-space:nowrap}@media(max-width:480px){#clock{display:none}}
+#menu{position:fixed;z-index:6;left:0;bottom:42px;width:240px;max-height:60vh;overflow:auto;background:var(--win);border:3px solid var(--edge);border-radius:8px 8px 0 0;padding:6px}
+#menu button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);padding:6px 8px;border-radius:4px}#menu button:hover{background:#2b6fe0;color:#fff}
+</style>
+<div id="wall" aria-hidden="true"></div>
+<main class="wrap" id="top">
+<section class="hero"><div class="win " data-title="Welcome to Snoopy Chat"><div class="bar"><span>Welcome to Snoopy Chat</span><i><button class="min" aria-label="Minimize Welcome to Snoopy Chat">_</button><button class="x" aria-label="Close Welcome to Snoopy Chat">×</button></i></div><div class="in"><h1>An AI chat that never leaves home.</h1><p>Snoopy Chat is a web app being designed to run a local AI model on your own computers. It is meant to chat, write code and remember context with the internet switched off.</p><div class="row"><button class="btn" id="go">Open the laptop</button><button class="btn" id="cut" aria-pressed="false">Unplug the internet</button><a class="btn" href="https://github.com/Jaimintrv21" target="_blank" rel="noopener">My GitHub</a></div></div></div>
+</section>
+</main>
+<section id="lapsec" aria-label="Laptop demo">
+<div id="pin">
+<div id="hint">Scroll to open and close. Drag beside the laptop to turn it.</div>
+<div id="rig">
+<div id="shadow"></div>
+<div class="face" id="base"><div id="keys"></div><div id="pad"></div></div>
+<div class="face" id="front"></div>
+<div id="lid">
+<div id="outer">Snoopy Chat</div>
+<div id="edge"></div>
+<div id="inner"><div id="screen">
+<div id="icons"><button data-app="chat">Chat</button><button data-app="about">About</button><button data-app="home">Home</button></div>
+<div id="app"><header>Demo chat (scripted)</header><div id="log" aria-live="polite"></div>
+<form id="ask"><input aria-label="Type a message to the demo" placeholder="Type a message" autocomplete="off"><button class="btn">Send</button></form></div>
+<div id="status"><span id="net">Internet: connected</span><span>The app is still in development</span></div>
+</div></div>
+</div>
+</div>
+</div>
+</section>
+<main class="wrap">
+<h2 id="homeh">The home it lives in</h2>
+<div class="win " data-title="home.3d"><div class="bar"><span>home.3d</span><i><button class="min" aria-label="Minimize home.3d">_</button><button class="x" aria-label="Close home.3d">×</button></i></div><div class="in"><div id="yard" role="img" aria-label="A 3D model of a small house. Drag to turn it."><div id="house"></div></div><div class="row"><button class="btn" id="lights" aria-pressed="false">Turn the lights on</button></div><p>Drag the house to turn it. The plan is for your family's computers inside it to do all the work.</p></div></div>
+
+<h2>What it is designed to do</h2>
+<div class="grid">
+<div class="win " data-title="chat_and_code.txt"><div class="bar"><span>chat_and_code.txt</span><i><button class="min" aria-label="Minimize chat_and_code.txt">_</button><button class="x" aria-label="Close chat_and_code.txt">×</button></i></div><div class="in">Switch between Chat and Code. In Code mode it reads a folder you choose, then shows every change and command for your approval.</div></div>
+<div class="win " data-title="memory.db"><div class="bar"><span>memory.db</span><i><button class="min" aria-label="Minimize memory.db">_</button><button class="x" aria-label="Close memory.db">×</button></i></div><div class="in">Each person gets a private memory, stored as a graph in Neo4j, that can be viewed, edited, exported or deleted.</div></div>
+<div class="win third" data-title="family.ini"><div class="bar"><span>family.ini</span><i><button class="min" aria-label="Minimize family.ini">_</button><button class="x" aria-label="Close family.ini">×</button></i></div><div class="in">Separate accounts and an admin panel with usage charts and logs. The admin never sees passwords.</div></div>
+<div class="win third" data-title="network.cfg"><div class="bar"><span>network.cfg</span><i><button class="min" aria-label="Minimize network.cfg">_</button><button class="x" aria-label="Close network.cfg">×</button></i></div><div class="in">Helper PCs on the same home network can share the model work.</div></div>
+<div class="win third" data-title="skills.zip"><div class="bar"><span>skills.zip</span><i><button class="min" aria-label="Minimize skills.zip">_</button><button class="x" aria-label="Close skills.zip">×</button></i></div><div class="in">Add Claude-style skills and call them with a slash command.</div></div>
+<div class="win wide" data-title="under_the_hood"><div class="bar"><span>under_the_hood</span><i><button class="min" aria-label="Minimize under_the_hood">_</button><button class="x" aria-label="Close under_the_hood">×</button></i></div><div class="in">React and TypeScript in front, Python and FastAPI behind, MongoDB for data, Neo4j for memory, and Ollama or a local GGUF file for the model.</div></div>
+</div>
+<h2>Where the build stands</h2>
+<div class="grid">
+<div class="win " data-title="done_so_far"><div class="bar"><span>done_so_far</span><i><button class="min" aria-label="Minimize done_so_far">_</button><button class="x" aria-label="Close done_so_far">×</button></i></div><div class="in"><ul><li class="ok">Architecture and nine-phase build prompt</li><li class="ok">Offline download, environment and install scripts</li><li class="ok">Helper PC server script</li><li class="no">Scripts tested on real Windows machines</li><li class="ok">Code for phases 1 and 2: foundation, accounts, basic chat</li><li class="no">End-to-end tests of that code</li><li class="no">Memory, code agent and skills</li></ul><p><a href="https://github.com/Jaimintrv21/snoopy_chat">Read the source code</a></p></div></div>
+<div class="win " data-title="roadmap"><div class="bar"><span>roadmap</span><i><button class="min" aria-label="Minimize roadmap">_</button><button class="x" aria-label="Close roadmap">×</button></i></div><div class="in"><ol><li>Foundation</li><li>Accounts</li><li>Chat screen</li><li>Code agent</li><li>Memory</li><li>Skills</li><li>Admin panel</li><li>Multi-PC</li><li>Learning from feedback</li></ol></div></div>
+</div>
+<h2>Who is building it</h2>
+<div class="win " data-title="jaimin_trivedi.html"><div class="bar"><span>jaimin_trivedi.html</span><i><button class="min" aria-label="Minimize jaimin_trivedi.html">_</button><button class="x" aria-label="Close jaimin_trivedi.html">×</button></i></div><div class="in"><p>These are the pinned repositories on <a href="https://github.com/Jaimintrv21" target="_blank" rel="noopener">github.com/Jaimintrv21</a>:</p><ul><li><a href="https://github.com/Jaimintrv21/Aarogya" target="_blank" rel="noopener">Aarogya</a> (JavaScript)</li><li><a href="https://github.com/Jaimintrv21/ARGON_browser" target="_blank" rel="noopener">ARGON_browser</a> (JavaScript)</li><li><a href="https://github.com/Jaimintrv21/C.O.R.T.E.X.---Conversation-Orchestration-Retrieval-Technology-for-Expansive-X-platform-intelligence" target="_blank" rel="noopener">C.O.R.T.E.X.</a> (Python)</li><li><a href="https://github.com/Jaimintrv21/Geo_site_analyzer-" target="_blank" rel="noopener">Geo_site_analyzer</a> (TypeScript)</li><li><a href="https://github.com/Jaimintrv21/Krutrim" target="_blank" rel="noopener">Krutrim</a> (Python)</li></ul></div></div>
+</main>
+<div id="menu" hidden></div>
+<div id="toast" role="status"></div>
+<nav class="task"><button id="start" aria-expanded="false">start</button><div id="chips"></div><button class="btn" id="theme">Dark mode</button><time id="clock"></time></nav>
+<script>
+const $=i=>document.getElementById(i),$$=s=>[...document.querySelectorAll(s)],root=document.documentElement;
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,clamp=v=>Math.max(0,Math.min(1,v));
+const el=(tag,text,fn)=>{const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;return e};
+
+// windows: minimize, close, reopen
+const wins=$$('.win');
+function show(w){w.hidden=false;w.classList.remove('min-on');taskbar();w.scrollIntoView({behavior:still?'auto':'smooth',block:'center'})}
+function taskbar(){$('chips').replaceChildren(...wins.filter(w=>w.hidden).map(w=>el('button',w.dataset.title,()=>show(w))))}
+wins.forEach(w=>{w.querySelector('.x').onclick=()=>{w.hidden=true;taskbar()};w.querySelector('.min').onclick=()=>w.classList.toggle('min-on')});
+function menu(open){$('menu').hidden=!open;$('start').setAttribute('aria-expanded',open);if(!open)return;
+$('menu').replaceChildren(el('button','Open all windows',()=>{wins.forEach(w=>{w.hidden=false;w.classList.remove('min-on')});taskbar();menu(false)}),
+el('button','Close all windows',()=>{wins.forEach(w=>w.hidden=true);taskbar();menu(false)}),
+...wins.map(w=>el('button',(w.hidden?'○ ':'● ')+w.dataset.title,()=>{menu(false);show(w)})))}
+$('start').onclick=e=>{e.stopPropagation();menu($('menu').hidden)};
+addEventListener('click',e=>{if(!$('menu').contains(e.target))menu(false)});addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)});
+
+// theme and clock
+const setTheme=d=>{root.dataset.theme=d?'dark':'light';$('theme').textContent=d?'Light mode':'Dark mode'};
+let saved;try{saved=localStorage.getItem('sc-theme')}catch(e){}
+setTheme(saved?saved==='dark':root.dataset.theme==='dark');
+$('theme').onclick=()=>{const d=root.dataset.theme!=='dark';setTheme(d);try{localStorage.setItem('sc-theme',d?'dark':'light')}catch(e){}};
+const tick=()=>$('clock').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});tick();setInterval(tick,15000);
+
+// scripted demo on the laptop
+let offline=false;
+let chat='',tab='chat';
+const paint=()=>{$('log').textContent=tab==='chat'?chat:apps[tab][1];$('log').scrollTop=tab==='chat'?$('log').scrollHeight:0};
+function say(who,text){chat+=(who+'      ').slice(0,6)+' > '+text+'\n';paint()}
+function reply(t){const s=t.toLowerCase();
+if(/code|bug|folder/.test(s))return'The plan: you pick a folder, I show each change, you approve it.';
+if(/internet|offline|wifi/.test(s))return offline?'You unplugged it. This page is only a script, but the real app is designed to keep working.':'The real app is designed to work with the internet off.';
+if(/memory|remember/.test(s))return'Each person is meant to get a private memory they can edit or delete.';
+if(/who|built|made/.test(s))return'Jaimin is building Snoopy Chat.';
+return'I am a scripted demo. Try asking about code, memory or offline use.'}
+$('ask').onsubmit=e=>{e.preventDefault();const i=e.target.querySelector('input'),t=i.value.trim();if(!t)return;i.value='';say('you',t);setTimeout(()=>say('snoopy',reply(t)),350)};
+const apps={chat:['Demo chat (scripted)',null],about:['About','Snoopy Chat is an offline AI chat for the home. Early code is on GitHub, not ready for daily use.'],home:['Home','The house below this laptop is a 3D model you can turn.']};
+function openTab(k){tab=k;document.querySelector('#app header').textContent=apps[k][0];$('ask').hidden=k!=='chat';paint()}
+let jump;
+$$('#icons button').forEach(b=>b.onclick=()=>{clearTimeout(jump);openTab(b.dataset.app);
+if(tab==='home')jump=setTimeout(()=>$('homeh').scrollIntoView({behavior:still?'auto':'smooth'}),900)});
+say('snoopy','Hi. Type something below.');
+let fade;
+function toast(t){$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(fade);fade=setTimeout(()=>$('toast').classList.remove('on'),3200)}
+function setNet(){offline=!offline;$('cut').setAttribute('aria-pressed',offline);$('cut').textContent=offline?'Plug it back in':'Unplug the internet';$('net').textContent='Internet: '+(offline?'unplugged':'connected');
+openTab('chat');say('system',offline?'internet unplugged':'internet reconnected');toast(offline?'Demo: internet unplugged. The real app is designed to keep working.':'Demo: internet reconnected.')}
+$('cut').onclick=setNet;
+
+// laptop size, open amount and drag
+for(let i=0;i<57;i++)$('keys').append(document.createElement('b'));
+const turn={lap:0,house:-32},now={p:0,lap:0,house:-32,y:0};
+let running=false,lastWidth=0;
+// phone keyboards and address bars change only the height, so resize the laptop on width changes
+function size(){if(innerWidth===lastWidth&&matchMedia('(pointer:coarse)').matches)return;lastWidth=innerWidth;
+const w=Math.max(240,Math.min(560,innerWidth-20,(innerHeight-150)*1.35)),r=$('pin').style;r.setProperty('--w',w+'px');r.setProperty('--h',w*.64+'px');r.setProperty('--d',w*.6+'px');kick()}
+function progress(){const sec=$('lapsec'),r=sec.getBoundingClientRect(),vh=$('pin').offsetHeight;return still?.5:clamp((vh*.45-r.top)/(r.height-vh*.55))}
+const smooth=t=>t*t*(3-2*t);
+function frame(){const want={p:progress(),lap:turn.lap,house:turn.house,y:scrollY};let moving=false;
+for(const k in want){const gap=want[k]-now[k],done=still||Math.abs(gap)<(k==='p'?.0005:.05);now[k]=done?want[k]:now[k]+gap*.16;if(!done)moving=true}
+const p=now.p,open=smooth(clamp(p<.34?p/.34:p>.8?1-(p-.8)/.2:1));
+$('lid').style.transform=`translateZ(calc(var(--d)/-2)) rotateX(${-90+open*100}deg)`;
+$('screen').inert=open<.6;$('hint').style.opacity=p>.02&&p<.98?1:0;
+$('rig').style.transform=`rotateX(${-30+open*16}deg) rotateY(${now.lap}deg)`;
+$('house').style.transform=`rotateX(-18deg) rotateY(${now.house+(still?0:now.y*.08)}deg)`;
+if(!still)$('wall').style.transform=`translate3d(0,${-Math.min(now.y*.02,innerHeight*.035)}px,0)`;
+if(moving)requestAnimationFrame(frame);else running=false}
+function kick(){if(!running){running=true;requestAnimationFrame(frame)}}
+function drag(area,key,lim){let x=null;area.addEventListener('pointerdown',e=>{if(e.target.closest('#screen'))return;x=e.clientX;area.setPointerCapture(e.pointerId)});
+area.addEventListener('pointermove',e=>{if(x===null)return;turn[key]=Math.max(-lim,Math.min(lim,turn[key]+(e.clientX-x)*.4));x=e.clientX;kick()});
+['pointerup','pointercancel'].forEach(n=>area.addEventListener(n,()=>x=null))}
+drag($('pin'),'lap',40);drag($('yard'),'house',3600);
+$('go').onclick=()=>{const sec=$('lapsec'),vh=$('pin').offsetHeight;scrollTo({top:sec.offsetTop-vh*.45+(sec.offsetHeight-vh*.55)*.55,behavior:still?'auto':'smooth'})};
+if(still)$('lapsec').style.height='100vh';
+addEventListener('scroll',kick,{passive:true});addEventListener('resize',size);
+new ResizeObserver(kick).observe(document.body);
+if(!still){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.remove('wait');io.unobserve(e.target)}}),{rootMargin:'0px 0px -40px'});
+wins.slice(1).forEach(w=>{w.classList.add('wait');io.observe(w)})}
+
+// 3D house
+const house=$('house');
+const part=(cls,tf,html='',fw)=>{const d=document.createElement('div');d.className=cls;d.style.transform=tf;d.innerHTML=html;if(fw)d.style.setProperty('--fw',fw+'px');house.append(d)};
+part('lawn','rotateX(90deg)');
+const pane='<u style="left:16px"></u><u style="right:16px"></u>';
+part('wall','translateZ(60px)',pane+'<s></s>',160);part('wall','rotateY(180deg) translateZ(60px)',pane,160);
+part('wall','rotateY(90deg) translateZ(80px)',pane,120);part('wall','rotateY(-90deg) translateZ(80px)',pane,120);
+part('gable','translateX(80px) rotateY(90deg)');part('gable','translateX(-80px) rotateY(90deg)');
+part('roof','rotateX(45deg)');part('roof','rotateX(-45deg)');
+$('lights').onclick=()=>{const on=house.classList.toggle('lit');$('lights').setAttribute('aria-pressed',on);$('lights').textContent=on?'Turn the lights off':'Turn the lights on'};
+size();
+</script>
+</body>
+</html>
