@@ -46,6 +46,7 @@ class MongoConnectorRepository:
             models=models,
             loaded_models=doc.get("loaded_models", []),
             allowed_users=doc.get("allowed_users", []),
+            draining=doc.get("draining", False),
             last_heartbeat=doc.get("last_heartbeat"),
             latency_ms=doc.get("latency_ms", 0),
             created_at=doc.get("created_at", datetime.now(timezone.utc)),
@@ -67,6 +68,7 @@ class MongoConnectorRepository:
             "models": [],
             "loaded_models": [],
             "allowed_users": [],
+            "draining": False,
             "last_heartbeat": None,
             "latency_ms": 0,
             "created_at": now,
@@ -130,6 +132,51 @@ class MongoConnectorRepository:
     async def remove_pc(self, pc_id: str) -> bool:
         result = await self._col.delete_one({"_id": ObjectId(pc_id)})
         return result.deleted_count > 0
+
+    async def drain_pc(self, pc_id: str) -> bool:
+        return await self.update_pc(
+            pc_id,
+            draining=True,
+            status=PCStatus.DRAINING.value,
+        )
+
+    async def undrain_pc(self, pc_id: str) -> bool:
+        return await self.update_pc(
+            pc_id,
+            draining=False,
+            status=PCStatus.APPROVED.value,
+        )
+
+    async def reject_pc(self, pc_id: str) -> bool:
+        return await self.update_pc(
+            pc_id,
+            status=PCStatus.REJECTED.value,
+            enabled=False,
+            token="",
+        )
+
+    async def disable_pc(self, pc_id: str) -> bool:
+        return await self.update_pc(
+            pc_id,
+            status=PCStatus.DISABLED.value,
+            enabled=False,
+        )
+
+    async def enable_pc(self, pc_id: str) -> bool:
+        return await self.update_pc(
+            pc_id,
+            status=PCStatus.APPROVED.value,
+            enabled=True,
+        )
+
+    async def regenerate_pairing_code(self, pc_id: str) -> Optional[str]:
+        code = secrets.token_hex(6)
+        updated = await self.update_pc(pc_id, pairing_code=code)
+        return code if updated else None
+
+    async def revoke_token(self, pc_id: str) -> bool:
+        new_token = secrets.token_hex(32)
+        return await self.update_pc(pc_id, token=new_token)
 
     async def record_heartbeat(self, pc_id: str, models: list[str],
                                 loaded: list[str], events: list[dict]) -> None:

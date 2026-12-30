@@ -28,4 +28,4 @@ Offline-first local AI chat application for home use.
 - Universal hardware scaling: auto-detects CPU/RAM/GPU and recommends models
 
 ## Current Phase
-Phase 1 + 2 — Foundation, accounts, and basic chat.
+Phase 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 — Foundation, accounts, chat UI, code agent, memory system with Neo4j graph, chat summaries, hybrid retrieval, plugins with skill upload, slash commands, backup/restore, admin panel with overview, users, audit log, log viewer, analytics, and warnings, and PC connector with check-in listener, pairing, model routing, failover, and admin page.

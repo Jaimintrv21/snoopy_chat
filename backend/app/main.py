@@ -20,8 +20,18 @@ from .adapters.database.connector_repo import MongoConnectorRepository
 from .adapters.models.ollama_adapter import OllamaAdapter
 from .adapters.models.llamacpp_adapter import LlamaCppAdapter
 from .adapters.models.registry import InMemoryModelRegistry
+from .adapters.models.request_queue import RequestQueue
+from .adapters.workspace.local_workspace import LocalWorkspace
+from .adapters.memory.neo4j_store import Neo4jMemoryStore
+from .adapters.memory.retriever import MemoryRetriever
+from .adapters.memory.extractor import FactExtractor
+from .agent.loop import AgentLoop
+from .connector.checkin import CheckInListener
+from .connector.router import ModelRouter
 from .api.middleware.security import CSPMiddleware, CsrfMiddleware
-from .api.routes import health, auth, chat, models, connector, admin, sse
+from .adapters.database.skill_repo import MongoSkillRepository
+from .adapters.database.audit_repo import AuditLog
+from .api.routes import health, auth, chat, models, connector, admin, sse, workspace, agent, memory, skills, backup, logs, analytics, warnings
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +48,14 @@ def create_app() -> Starlette:
     all_routes.extend(connector.routes)
     all_routes.extend(admin.routes)
     all_routes.extend(sse.routes)
+    all_routes.extend(workspace.routes)
+    all_routes.extend(agent.routes)
+    all_routes.extend(memory.routes)
+    all_routes.extend(skills.routes)
+    all_routes.extend(backup.routes)
+    all_routes.extend(logs.routes)
+    all_routes.extend(analytics.routes)
+    all_routes.extend(warnings.routes)
 
     frontend_dist = config.root_dir / "frontend" / "dist"
     if frontend_dist.exists():
@@ -66,15 +84,22 @@ def create_app() -> Starlette:
         db = MongoDB(config.database.mongo_uri, config.database.mongo_db)
         connected = await db.connect()
         app.state.db = db
+        app.state.mongo = db
 
         if connected:
             app.state.user_repo = MongoUserRepository(db)
             app.state.chat_repo = MongoChatRepository(db)
             app.state.activity_log = MongoActivityLog(db)
             app.state.connector_repo = MongoConnectorRepository(db)
+            app.state.audit_log = AuditLog(db)
         else:
             log.warning("MongoDB not available — auth and chat will not work",
                        extra={"component": "system", "event": "startup_degraded"})
+
+        if connected:
+            app.state.skill_store = MongoSkillRepository(db)
+        else:
+            app.state.skill_store = None
 
         registry = InMemoryModelRegistry()
 
@@ -97,6 +122,16 @@ def create_app() -> Starlette:
 
         await registry.discover_models()
         app.state.model_registry = registry
+        app.state.request_queue = RequestQueue(max_concurrent=2)
+
+        backup_dir = str(config.root_dir / "data" / "backups")
+        ws = LocalWorkspace(backup_dir=backup_dir)
+        app.state.workspace = ws
+        app.state.agent_loop = AgentLoop(
+            workspace=ws,
+            llm_provider=main_ollama,
+            model="",
+        )
 
         if connected:
             pcs = await app.state.connector_repo.list_pcs()
@@ -108,11 +143,60 @@ def create_app() -> Starlette:
             if pcs:
                 await registry.discover_models()
 
+        if connected:
+            checkin = CheckInListener(app.state.connector_repo)
+            app.state.checkin_listener = checkin
+            app.state.model_router = ModelRouter(app.state.connector_repo)
+
+            import asyncio
+            import uvicorn
+
+            checkin_app = checkin.create_app()
+            checkin_config = uvicorn.Config(
+                checkin_app, host="0.0.0.0", port=8765,
+                log_level="warning",
+            )
+            checkin_server = uvicorn.Server(checkin_config)
+            app.state._checkin_server = checkin_server
+            app.state._checkin_task = asyncio.create_task(checkin_server.serve())
+            log.info("Check-in listener started on port 8765",
+                     extra={"component": "connector", "event": "checkin_start"})
+        else:
+            app.state.checkin_listener = None
+            app.state.model_router = ModelRouter.__new__(ModelRouter)
+            app.state.model_router._repo = None
+            app.state.model_router._active_slots = {}
+            app.state.model_router._slot_counter = 0
+
+        neo4j_store = Neo4jMemoryStore(
+            config.database.neo4j_uri,
+            config.database.neo4j_user,
+            config.database.neo4j_password,
+        )
+        neo4j_connected = await neo4j_store.connect()
+        if neo4j_connected:
+            app.state.memory_store = neo4j_store
+            app.state.memory_retriever = MemoryRetriever(neo4j_store)
+            app.state.fact_extractor = FactExtractor(neo4j_store, main_ollama, "")
+            app.state.fact_extractor.start()
+        else:
+            app.state.memory_store = None
+            app.state.memory_retriever = None
+            app.state.fact_extractor = None
+            log.warning("Neo4j not available — memory features disabled",
+                        extra={"component": "system", "event": "startup_degraded"})
+
         log.info("Snoopy Chat ready", extra={"component": "system", "event": "startup_complete"})
 
         yield
 
         log.info("Snoopy Chat shutting down", extra={"component": "system", "event": "shutdown"})
+        if hasattr(app.state, "_checkin_server") and app.state._checkin_server:
+            app.state._checkin_server.should_exit = True
+        if hasattr(app.state, "fact_extractor") and app.state.fact_extractor:
+            app.state.fact_extractor.stop()
+        if hasattr(app.state, "memory_store") and app.state.memory_store:
+            await neo4j_store.close()
         if hasattr(app.state, "db"):
             await app.state.db.close()
 

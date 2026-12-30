@@ -14,6 +14,12 @@ for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":11435.*LISTENING"') do (
     echo [Snoopy] Stopped Ollama (PID %%a)
 )
 
+:: Stop Neo4j (Java on bolt port 7687)
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":7687.*LISTENING"') do (
+    taskkill /pid %%a /f >nul 2>&1
+    echo [Snoopy] Stopped Neo4j (PID %%a)
+)
+
 :: Stop MongoDB on 27017
 for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":27017.*LISTENING"') do (
     taskkill /pid %%a /f >nul 2>&1

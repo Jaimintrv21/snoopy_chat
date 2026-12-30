@@ -13,6 +13,7 @@ class PCStatus(str, Enum):
     DISABLED = "disabled"
     REJECTED = "rejected"
     OFFLINE = "offline"
+    DRAINING = "draining"
 
 
 @dataclass
@@ -39,6 +40,7 @@ class ConnectorPC:
     models: list[ConnectorModel] = field(default_factory=list)
     loaded_models: list[str] = field(default_factory=list)
     allowed_users: list[str] = field(default_factory=list)
+    draining: bool = False
     last_heartbeat: Optional[datetime] = None
     latency_ms: float = 0
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -83,7 +85,11 @@ class ConnectorPC:
                 for m in self.models
             ],
             "loaded_models": self.loaded_models,
+            "allowed_users": self.allowed_users,
+            "draining": self.draining,
             "is_online": self.is_online,
             "last_heartbeat": self.last_heartbeat.isoformat() if self.last_heartbeat else None,
             "latency_ms": self.latency_ms,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "events": self.events[-20:],
         }

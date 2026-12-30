@@ -64,9 +64,39 @@ async def hardware_info(request: Request) -> JSONResponse:
     })
 
 
+@require_admin
+async def preload_model(request: Request) -> JSONResponse:
+    body = await request.json()
+    model_name = body.get("model", "")
+    pc_name = body.get("pc_name", "main")
+
+    registry = request.app.state.model_registry
+    provider = registry.get_provider(model_name, pc_name)
+    if not provider:
+        return JSONResponse({"error": f"Model '{model_name}' not found on {pc_name}"}, status_code=404)
+
+    try:
+        from ...domain.interfaces.llm_provider import ChatMessage
+        messages = [ChatMessage(role="user", content="Hi")]
+        async for chunk in provider.generate_stream(model_name, messages):
+            if chunk.done:
+                break
+        return JSONResponse({"ok": True, "model": model_name, "pc": pc_name})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@require_auth
+async def queue_status(request: Request) -> JSONResponse:
+    queue = request.app.state.request_queue
+    return JSONResponse(queue.get_status())
+
+
 routes = [
     Route("/api/models", list_models),
     Route("/api/models/status", model_status),
     Route("/api/models/category", set_category, methods=["PUT"]),
+    Route("/api/models/preload", preload_model, methods=["POST"]),
+    Route("/api/models/queue", queue_status),
     Route("/api/hardware", hardware_info),
 ]

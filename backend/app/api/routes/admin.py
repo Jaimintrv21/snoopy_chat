@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from ..middleware.auth import require_admin
@@ -12,20 +13,28 @@ from ..middleware.auth import require_admin
 log = logging.getLogger(__name__)
 
 
+def _parse_time_range(request: Request) -> tuple[Optional[datetime], Optional[datetime]]:
+    start_str = request.query_params.get("start", "")
+    end_str = request.query_params.get("end", "")
+    start = datetime.fromisoformat(start_str) if start_str else None
+    end = datetime.fromisoformat(end_str) if end_str else None
+    return start, end
+
+
 @require_admin
 async def admin_overview(request: Request) -> JSONResponse:
     app = request.app
-    user_repo = app.state.user_repo
     activity = app.state.activity_log
+    start, end = _parse_time_range(request)
 
-    total_users, _ = await user_repo.list_users(limit=0)
-    online = await activity.get_online_users()
+    stats = await activity.get_stats(start, end)
     model_status = await app.state.model_registry.get_status()
+    model_usage = await activity.get_model_usage(start, end)
 
     return JSONResponse({
-        "total_users": await user_repo.count_users(),
-        "online_now": len(set(u["user_id"] for u in online)),
+        **stats,
         "models": model_status,
+        "model_usage": model_usage,
     })
 
 
@@ -151,12 +160,124 @@ async def admin_settings(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+@require_admin
+async def admin_user_activity(request: Request) -> JSONResponse:
+    user_id = request.path_params["user_id"]
+    start, end = _parse_time_range(request)
+    activity = request.app.state.activity_log
+
+    active_time = await activity.get_active_time(user_id, start, end)
+    user_activity = await activity.get_user_activity(user_id, start, end)
+
+    chat_col = request.app.state.db.db["chats"]
+    msg_col = request.app.state.db.db["messages"]
+
+    chat_query: dict = {"user_id": user_id}
+    if start:
+        chat_query["created_at"] = {"$gte": start}
+
+    total_chats = await chat_col.count_documents(chat_query)
+
+    mode_pipeline = [
+        {"$match": chat_query},
+        {"$group": {"_id": "$mode", "count": {"$sum": 1}}},
+    ]
+    mode_counts: dict[str, int] = {}
+    async for doc in chat_col.aggregate(mode_pipeline):
+        mode_counts[doc["_id"] or "chat"] = doc["count"]
+
+    msg_query: dict = {"user_id": user_id}
+    if start:
+        msg_query["created_at"] = {"$gte": start}
+    total_messages = await msg_col.count_documents(msg_query)
+
+    return JSONResponse({
+        "user_id": user_id,
+        "active_time": active_time,
+        "total_chats": total_chats,
+        "total_messages": total_messages,
+        "mode_split": mode_counts,
+        "recent_events": user_activity.get("events", [])[:20],
+    })
+
+
+async def heartbeat(request: Request) -> JSONResponse:
+    from ..middleware.auth import require_auth
+    user = await require_auth(request)
+    body = await request.json()
+    session_id = body.get("session_id", "")
+    tab_id = body.get("tab_id", "")
+
+    activity = request.app.state.activity_log
+    await activity.heartbeat(user["user_id"], session_id)
+    if tab_id:
+        await activity.record_heartbeat_tick(user["user_id"], session_id, tab_id)
+
+    return JSONResponse({"ok": True})
+
+
+@require_admin
+async def admin_audit_log(request: Request) -> JSONResponse:
+    audit = getattr(request.app.state, "audit_log", None)
+    if not audit:
+        return JSONResponse({"entries": [], "total": 0})
+
+    skip = int(request.query_params.get("skip", "0"))
+    limit = int(request.query_params.get("limit", "50"))
+    admin_id = request.query_params.get("admin_id", "")
+    action = request.query_params.get("action", "")
+    start, end = _parse_time_range(request)
+
+    entries, total = await audit.list_entries(skip, limit, admin_id, action, start, end)
+    return JSONResponse({"entries": entries, "total": total})
+
+
+@require_admin
+async def admin_audit_export(request: Request) -> Response:
+    audit = getattr(request.app.state, "audit_log", None)
+    if not audit:
+        return Response("", media_type="text/csv")
+
+    start, end = _parse_time_range(request)
+    csv_data = await audit.export_csv(start, end)
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="audit_log.csv"'},
+    )
+
+
+@require_admin
+async def admin_activity_chart(request: Request) -> JSONResponse:
+    start, end = _parse_time_range(request)
+    interval = request.query_params.get("interval", "day")
+    activity = request.app.state.activity_log
+    chart_data = await activity.get_activity_chart(start, end, interval)
+    return JSONResponse({"data": chart_data})
+
+
+@require_admin
+async def admin_privacy_notice(request: Request) -> JSONResponse:
+    return JSONResponse({
+        "notice": "The administrator can see: your username, name, email, role, "
+                  "account status, sign-in times, active time (approximate to 30 seconds), "
+                  "number of chats and messages, Chat vs Code mode split, and models used. "
+                  "The administrator cannot see: your passwords, chat content, memory content, or files.",
+    })
+
+
 routes = [
     Route("/api/admin/overview", admin_overview),
     Route("/api/admin/users", admin_users),
     Route("/api/admin/users", admin_create_user, methods=["POST"]),
     Route("/api/admin/users/{user_id}", admin_update_user, methods=["PUT"]),
+    Route("/api/admin/users/{user_id}/activity", admin_user_activity),
     Route("/api/admin/users/{user_id}/reset-password", admin_reset_password, methods=["POST"]),
     Route("/api/admin/users/{user_id}", admin_delete_user, methods=["DELETE"]),
     Route("/api/admin/settings", admin_settings, methods=["GET", "PUT"]),
+    Route("/api/admin/audit", admin_audit_log),
+    Route("/api/admin/audit/export", admin_audit_export),
+    Route("/api/admin/activity-chart", admin_activity_chart),
+    Route("/api/admin/privacy-notice", admin_privacy_notice),
+    Route("/api/heartbeat", heartbeat, methods=["POST"]),
 ]

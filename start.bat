@@ -26,21 +26,18 @@ set "OLLAMA=ollama"
 set "OLLAMA_MODELS="
 
 if exist "%ROOT%runtime\paths.json" (
-    for /f "usebackq tokens=1,2 delims=:," %%a in ("%ROOT%runtime\paths.json") do (
-        set "KEY=%%~a"
-        set "VAL=%%~b"
-        set "KEY=!KEY: =!"
-        set "VAL=!VAL: =!"
-        set "KEY=!KEY:"=!"
-        set "VAL=!VAL:"=!"
-        if "!KEY!"=="python" set "PYTHON=!VAL!"
-        if "!KEY!"=="node" set "NODE=!VAL!"
-        if "!KEY!"=="mongod" set "MONGOD=!VAL!"
-        if "!KEY!"=="neo4j" set "NEO4J=!VAL!"
-        if "!KEY!"=="java_home" set "JAVA_HOME=!VAL!"
-        if "!KEY!"=="ollama" set "OLLAMA=!VAL!"
-        if "!KEY!"=="ollama_models" set "OLLAMA_MODELS=!VAL!"
+    echo [Snoopy] Loading paths from runtime\paths.json...
+    powershell -NoProfile -Command "$j = Get-Content -Raw '%ROOT%runtime\paths.json' | ConvertFrom-Json; $j.PSObject.Properties | ForEach-Object { $_.Name + '=' + $_.Value }" > "%TEMP%\snoopy_env.txt"
+    for /f "usebackq tokens=1,* delims==" %%a in ("%TEMP%\snoopy_env.txt") do (
+        if "%%a"=="python" set "PYTHON=%%b"
+        if "%%a"=="node" set "NODE=%%b"
+        if "%%a"=="mongod" set "MONGOD=%%b"
+        if "%%a"=="neo4j" set "NEO4J=%%b"
+        if "%%a"=="java_home" set "JAVA_HOME=%%b"
+        if "%%a"=="ollama" set "OLLAMA=%%b"
+        if "%%a"=="ollama_models" set "OLLAMA_MODELS=%%b"
     )
+    del "%TEMP%\snoopy_env.txt" >nul 2>&1
 )
 
 :: Try conda environment
@@ -72,7 +69,7 @@ if !MONGO_RUNNING! equ 0 (
     set "TRIES=0"
     :mongo_wait
     timeout /t 1 /nobreak >nul
-    "%MONGOD%" --eval "db.adminCommand('ping')" --quiet >nul 2>&1
+    powershell -NoProfile -Command "try { $c = New-Object Net.Sockets.TcpClient('127.0.0.1',27017); $c.Close(); exit 0 } catch { exit 1 }"
     if !errorlevel! neq 0 (
         set /a TRIES+=1
         if !TRIES! lss 15 goto :mongo_wait
@@ -80,6 +77,40 @@ if !MONGO_RUNNING! equ 0 (
     ) else (
         echo [Snoopy] MongoDB ready
     )
+)
+
+:: ---- Neo4j ----
+if defined NEO4J (
+    echo [Snoopy] Starting Neo4j...
+    set "NEO4J_RUNNING=0"
+    tasklist /fi "imagename eq java.exe" 2>nul | find /i "java.exe" >nul
+    if !errorlevel! equ 0 (
+        netstat -ano 2>nul | findstr ":7687.*LISTENING" >nul
+        if !errorlevel! equ 0 (
+            echo [Snoopy] Neo4j already running
+            set "NEO4J_RUNNING=1"
+        )
+    )
+
+    if !NEO4J_RUNNING! equ 0 (
+        if not exist "%DATA%\neo4j" mkdir "%DATA%\neo4j"
+        set "JAVA_HOME=!JAVA_HOME!"
+        start "Neo4j" /min cmd /c "call "!NEO4J!" console > "%LOGS%\neo4j.log" 2>&1"
+        echo [Snoopy] Waiting for Neo4j...
+        set "TRIES=0"
+        :neo4j_wait
+        timeout /t 2 /nobreak >nul
+        powershell -NoProfile -Command "try { $c = New-Object Net.Sockets.TcpClient('127.0.0.1',7687); $c.Close(); exit 0 } catch { exit 1 }"
+        if !errorlevel! neq 0 (
+            set /a TRIES+=1
+            if !TRIES! lss 15 goto :neo4j_wait
+            echo [Snoopy] WARNING: Neo4j did not start. Check %LOGS%\neo4j.log
+        ) else (
+            echo [Snoopy] Neo4j ready
+        )
+    )
+) else (
+    echo [Snoopy] Neo4j not configured, skipping
 )
 
 :: ---- Ollama ----
@@ -94,7 +125,6 @@ if !errorlevel! equ 0 (
 set "OLLAMA_HOST=127.0.0.1:11435"
 set "OLLAMA_NO_CLOUD=1"
 set "OLLAMA_MAX_LOADED_MODELS=2"
-if defined OLLAMA_MODELS set "OLLAMA_MODELS=%OLLAMA_MODELS%"
 
 if !OLLAMA_RUNNING! equ 0 (
     start "Ollama" /min "%OLLAMA%" serve
@@ -114,6 +144,7 @@ if !OLLAMA_RUNNING! equ 0 (
 
 :: ---- Backend (serves frontend too) ----
 echo [Snoopy] Starting backend server...
+echo [Snoopy] Open http://127.0.0.1:8000 in your browser
 title Snoopy Chat
 "%PYTHON%" -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --log-level warning
 

@@ -1,0 +1,684 @@
+import { useState, useEffect, useCallback } from "react";
+import { api } from "../../../lib/api";
+import { IconClose, IconRefresh, IconPlus } from "../../../components/icons";
+
+type Tab = "overview" | "users" | "audit" | "logs" | "analytics" | "memory" | "connector";
+
+interface OverviewData {
+  total_users: number;
+  online_now: number;
+  active_today: number;
+  active_7d: number;
+  active_30d: number;
+  model_usage: { model: string; requests: number; percent: number; prompt_tokens: number; completion_tokens: number }[];
+}
+
+interface Warning {
+  type: string;
+  message: string;
+  severity: "critical" | "warning";
+}
+
+export function AdminPanel({ onClose }: { onClose: () => void }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [timeRange, setTimeRange] = useState("");
+
+  const tabs: { key: Tab; label: string }[] = [
+    { key: "overview", label: "Overview" },
+    { key: "users", label: "Users" },
+    { key: "memory", label: "Memory" },
+    { key: "connector", label: "Connector" },
+    { key: "audit", label: "Audit" },
+    { key: "logs", label: "Logs" },
+    { key: "analytics", label: "Analytics" },
+  ];
+
+  return (
+    <div className="flex-1 flex flex-col h-full">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle">
+        <h1 className="text-lg font-heading font-semibold text-text-primary">Admin Panel</h1>
+        <button onClick={onClose} className="p-1.5 rounded-pill hover:bg-bg text-text-muted transition-colors">
+          <IconClose size={18} />
+        </button>
+      </div>
+
+      <div className="flex items-center gap-1 px-6 py-2 border-b border-border-subtle overflow-x-auto scrollbar-thin">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`px-4 py-1.5 rounded-pill text-sm font-medium transition-all duration-200 shrink-0 ${
+              tab === t.key
+                ? "bg-btn-primary/15 text-btn-primary"
+                : "text-text-muted hover:text-text-primary hover:bg-bg"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-2 shrink-0">
+          <select
+            value={timeRange}
+            onChange={(e) => setTimeRange(e.target.value)}
+            className="bg-bg border border-border-subtle rounded-pill px-3 py-1 text-xs text-text-primary focus:outline-none"
+          >
+            <option value="">All time</option>
+            <option value="today">Today</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-6 py-4">
+        {tab === "overview" && <OverviewTab timeRange={timeRange} />}
+        {tab === "users" && <UsersTab timeRange={timeRange} />}
+        {tab === "audit" && <AuditTab timeRange={timeRange} />}
+        {tab === "logs" && <LogsTab timeRange={timeRange} />}
+        {tab === "analytics" && <AnalyticsTab timeRange={timeRange} />}
+        {tab === "memory" && <AdminMemoryTab />}
+        {tab === "connector" && <AdminConnectorTab />}
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
+  return (
+    <div className="bg-bg rounded-[16px] border border-border-subtle px-4 py-3">
+      <div className="text-xs text-text-muted mb-1">{label}</div>
+      <div className="text-2xl font-heading font-bold text-text-primary">{value}</div>
+      {sub && <div className="text-xs text-text-muted mt-1">{sub}</div>}
+    </div>
+  );
+}
+
+function AdminMemoryTab() {
+  const [query, setQuery] = useState("");
+  const [memories, setMemories] = useState<{ id: string; user_id: string; content: string; created_at: string; score?: number }[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [available, setAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    api<{ available: boolean }>("/api/memory/status").then((d) => setAvailable(d.available)).catch(() => setAvailable(false));
+  }, []);
+
+  async function search() {
+    if (!query.trim()) return;
+    setLoading(true);
+    try {
+      const data = await api<{ memories: typeof memories }>(`/api/memory/search?q=${encodeURIComponent(query)}`);
+      setMemories(data.memories || []);
+    } catch {
+      setMemories([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (available === false) {
+    return (
+      <div className="text-center py-12">
+        <p className="text-text-muted text-sm mb-1">Memory is offline</p>
+        <p className="text-text-muted/60 text-xs">Neo4j is not connected.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-heading font-semibold text-text-primary">Combined Memory (All Users)</h3>
+      <div className="flex gap-2">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && search()}
+          placeholder="Search all user memories..."
+          className="flex-1 px-4 py-2 rounded-pill bg-bg border border-border-subtle text-sm text-text-primary placeholder:text-text-muted focus:border-btn-primary focus:outline-none"
+        />
+        <button onClick={search} disabled={loading || !query.trim()} className="px-4 py-2 text-sm rounded-pill bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover disabled:opacity-40 transition-colors">
+          Search
+        </button>
+      </div>
+      {loading && <p className="text-sm text-text-muted text-center py-8">Searching...</p>}
+      {!loading && memories.length === 0 && <p className="text-sm text-text-muted text-center py-8">{query ? "No memories found" : "Search to view memories across all users"}</p>}
+      <div className="space-y-2">
+        {memories.map((mem) => (
+          <div key={mem.id} className="bg-bg rounded-[14px] border border-border-subtle p-3">
+            <p className="text-sm text-text-primary">{mem.content}</p>
+            <div className="flex items-center gap-3 mt-2 text-[11px] text-text-muted">
+              {mem.user_id && <span>User: {mem.user_id}</span>}
+              {mem.created_at && <span>{new Date(mem.created_at).toLocaleDateString()}</span>}
+              {mem.score != null && <span>Score: {mem.score.toFixed(2)}</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface ConnectorModel { name: string; category: string; enabled: boolean; }
+interface ConnectorPC {
+  id: string; name: string; ip: string; port: number; status: string; enabled: boolean; parallel: number;
+  models: ConnectorModel[]; loaded_models: string[]; draining: boolean; is_online: boolean;
+  last_heartbeat: string | null; latency_ms: number;
+  events: { level: string; message: string; ts: string }[];
+  active_slots?: { slot_id: string; model: string; user_id: string; elapsed: number }[];
+}
+interface PairingInfo { hostname: string; ip: string; port: number; code: string; code_expired: boolean; }
+interface TestResult { reachable: boolean; version: string; models: string[]; latency_ms: number; tps: number; error: string; }
+
+function AdminConnectorTab() {
+  const [pcs, setPcs] = useState<ConnectorPC[]>([]);
+  const [pairing, setPairing] = useState<PairingInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addIp, setAddIp] = useState("");
+  const [addPort, setAddPort] = useState("11436");
+  const [testingId, setTestingId] = useState("");
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [selectedPc, setSelectedPc] = useState<string | null>(null);
+
+  const fetchData = useCallback(async () => {
+    try {
+      const [pcData, pairingData] = await Promise.all([
+        api<{ connectors: ConnectorPC[] }>("/api/connectors"),
+        api<PairingInfo>("/api/connectors/pairing"),
+      ]);
+      setPcs(pcData.connectors); setPairing(pairingData); setError("");
+    } catch { setError("Failed to load connectors"); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { const i = setInterval(fetchData, 10000); return () => clearInterval(i); }, [fetchData]);
+
+  async function handleAdd() {
+    if (!addName.trim() || !addIp.trim()) return;
+    try { await api("/api/connectors", { method: "POST", body: JSON.stringify({ name: addName, ip: addIp, port: parseInt(addPort) }) }); setShowAdd(false); setAddName(""); setAddIp(""); setAddPort("11436"); fetchData(); }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : "Failed"); }
+  }
+
+  async function handleAction(pcId: string, action: string) {
+    try { await api(`/api/connectors/${pcId}/${action}`, { method: "POST" }); fetchData(); }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : "Failed"); }
+  }
+
+  async function handleRemove(pcId: string) {
+    try { await api(`/api/connectors/${pcId}`, { method: "DELETE" }); if (selectedPc === pcId) setSelectedPc(null); fetchData(); }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : "Failed"); }
+  }
+
+  async function handleTest(pcId: string) {
+    setTestingId(pcId); setTestResult(null);
+    try { const r = await api<TestResult>(`/api/connectors/${pcId}/test`, { method: "POST" }); setTestResult(r); fetchData(); }
+    catch { setTestResult({ reachable: false, version: "", models: [], latency_ms: 0, tps: 0, error: "Test failed" }); }
+    finally { setTestingId(""); }
+  }
+
+  async function handleRegenerateCode() {
+    try { const d = await api<{ code: string }>("/api/connectors/pairing/regenerate", { method: "POST" }); setPairing((p) => p ? { ...p, code: d.code, code_expired: false } : p); }
+    catch { setError("Failed to regenerate"); }
+  }
+
+  return (
+    <div className="space-y-4">
+      {error && <div className="px-4 py-2.5 rounded-pill bg-status-danger-fill/10 text-status-danger-text text-sm">{error}</div>}
+
+      {pairing && (
+        <div className="bg-bg rounded-[16px] border border-border-subtle p-4 space-y-3">
+          <h3 className="text-sm font-heading font-semibold text-text-primary">Main PC</h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+            <div><span className="text-text-muted">Hostname</span><p className="text-text-primary font-mono">{pairing.hostname}</p></div>
+            <div><span className="text-text-muted">IP</span><p className="text-text-primary font-mono">{pairing.ip}</p></div>
+            <div><span className="text-text-muted">Port</span><p className="text-text-primary font-mono">{pairing.port}</p></div>
+            <div>
+              <span className="text-text-muted">Pairing Code</span>
+              <div className="flex items-center gap-2">
+                <p className={`font-mono font-bold ${pairing.code_expired ? "text-status-danger-text" : "text-btn-primary"}`}>{pairing.code}</p>
+                <button onClick={handleRegenerateCode} className="p-1 rounded-pill hover:bg-bg-surface text-text-muted"><IconRefresh size={12} /></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <button onClick={() => setShowAdd(!showAdd)} className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-pill bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover transition-colors"><IconPlus size={14} /> Add PC</button>
+        <button onClick={fetchData} className="flex items-center gap-1.5 px-4 py-2 text-sm rounded-pill bg-bg border border-border-subtle text-text-muted hover:text-text-primary transition-colors"><IconRefresh size={14} /> Refresh</button>
+      </div>
+
+      {showAdd && (
+        <div className="bg-bg rounded-[16px] border border-border-subtle p-4 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input value={addName} onChange={(e) => setAddName(e.target.value)} placeholder="Name" className="px-4 py-2 rounded-pill bg-bg-surface border border-border-subtle text-sm text-text-primary placeholder:text-text-muted focus:border-btn-primary focus:outline-none" />
+            <input value={addIp} onChange={(e) => setAddIp(e.target.value)} placeholder="IP address" className="px-4 py-2 rounded-pill bg-bg-surface border border-border-subtle text-sm text-text-primary placeholder:text-text-muted focus:border-btn-primary focus:outline-none" />
+            <input value={addPort} onChange={(e) => setAddPort(e.target.value)} placeholder="Port" className="px-4 py-2 rounded-pill bg-bg-surface border border-border-subtle text-sm text-text-primary placeholder:text-text-muted focus:border-btn-primary focus:outline-none" />
+          </div>
+          <div className="flex gap-2">
+            <button onClick={handleAdd} className="px-4 py-2 text-sm rounded-pill bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover transition-colors">Add</button>
+            <button onClick={() => setShowAdd(false)} className="px-4 py-2 text-sm rounded-pill text-text-muted hover:text-text-primary transition-colors">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {loading && <p className="text-sm text-text-muted text-center py-8">Loading...</p>}
+      {!loading && pcs.length === 0 && <p className="text-sm text-text-muted text-center py-8">No helper PCs connected</p>}
+
+      {!loading && pcs.map((pc) => (
+        <div key={pc.id} className={`bg-bg rounded-[16px] border border-border-subtle p-4 space-y-3 cursor-pointer transition-all duration-200 ${selectedPc === pc.id ? "ring-1 ring-btn-primary" : ""}`}>
+          <div className="flex items-center justify-between" onClick={() => setSelectedPc(selectedPc === pc.id ? null : pc.id)}>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className={`w-2 h-2 rounded-pill ${pc.is_online ? "bg-emerald-400" : "bg-zinc-500"}`} />
+              <span className="text-sm font-medium text-text-primary">{pc.name}</span>
+              <span className="text-xs font-mono text-text-muted">{pc.ip}:{pc.port}</span>
+              <StatusBadge status={pc.status} online={pc.is_online} draining={pc.draining} />
+            </div>
+            {pc.latency_ms > 0 && <span className="text-xs text-text-muted">{pc.latency_ms}ms</span>}
+          </div>
+
+          {pc.models.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {pc.models.map((m) => (
+                <span key={m.name} className={`px-2.5 py-0.5 text-[11px] rounded-pill ${m.enabled ? m.category === "coding" ? "bg-blue-500/15 text-blue-400" : "bg-btn-primary/15 text-btn-primary" : "bg-zinc-500/15 text-zinc-500 line-through"}`}>
+                  {m.name}{pc.loaded_models.includes(m.name) ? " ●" : ""}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {pc.status === "pending" && (<><ActionBtn label="Approve" onClick={() => handleAction(pc.id, "approve")} primary /><ActionBtn label="Reject" onClick={() => handleAction(pc.id, "reject")} danger /></>)}
+            {pc.status === "approved" && !pc.draining && (<><ActionBtn label="Test" onClick={() => handleTest(pc.id)} loading={testingId === pc.id} /><ActionBtn label="Drain" onClick={() => handleAction(pc.id, "drain")} /><ActionBtn label="Disable" onClick={() => handleAction(pc.id, "disable")} /></>)}
+            {pc.draining && <ActionBtn label="Resume" onClick={() => handleAction(pc.id, "undrain")} primary />}
+            {pc.status === "disabled" && <ActionBtn label="Enable" onClick={() => handleAction(pc.id, "enable")} primary />}
+            <ActionBtn label="Remove" onClick={() => handleRemove(pc.id)} danger />
+          </div>
+
+          {testingId === "" && testResult && selectedPc === pc.id && (
+            <div className="bg-bg-surface rounded-[12px] p-3 text-xs">
+              <span className={testResult.reachable ? "text-emerald-400" : "text-status-danger-text"}>{testResult.reachable ? "Reachable" : "Unreachable"}</span>
+              {testResult.error && <span className="ml-2 text-status-danger-text">{testResult.error}</span>}
+            </div>
+          )}
+
+          {selectedPc === pc.id && pc.events.length > 0 && (
+            <div className="pt-2 border-t border-border-subtle">
+              <h4 className="text-xs font-medium text-text-muted mb-1.5">Recent Events</h4>
+              <div className="max-h-32 overflow-y-auto space-y-1 scrollbar-thin">
+                {pc.events.slice(-10).reverse().map((ev, i) => (
+                  <div key={i} className="flex gap-2 text-[11px]">
+                    <span className={ev.level === "error" ? "text-status-danger-text" : ev.level === "warning" ? "text-amber-400" : "text-text-muted"}>{ev.level}</span>
+                    <span className="text-text-muted">{ev.ts ? new Date(ev.ts).toLocaleTimeString() : ""}</span>
+                    <span className="text-text-primary">{ev.message}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StatusBadge({ status, online, draining }: { status: string; online: boolean; draining: boolean }) {
+  if (draining) return <span className="px-2 py-0.5 text-[10px] font-medium rounded-pill bg-amber-500/15 text-amber-400">Draining</span>;
+  if (status === "approved" && online) return <span className="px-2 py-0.5 text-[10px] font-medium rounded-pill bg-emerald-500/15 text-emerald-400">Online</span>;
+  if (status === "approved" && !online) return <span className="px-2 py-0.5 text-[10px] font-medium rounded-pill bg-status-danger-fill/15 text-status-danger-text">Offline</span>;
+  if (status === "pending") return <span className="px-2 py-0.5 text-[10px] font-medium rounded-pill bg-blue-500/15 text-blue-400">Pending</span>;
+  return <span className="px-2 py-0.5 text-[10px] font-medium rounded-pill bg-zinc-500/15 text-zinc-400">{status}</span>;
+}
+
+function ActionBtn({ label, onClick, primary, danger, loading }: { label: string; onClick: () => void; primary?: boolean; danger?: boolean; loading?: boolean }) {
+  return (
+    <button
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      disabled={loading}
+      className={`px-3 py-1 text-[11px] font-medium rounded-pill transition-colors ${
+        primary ? "bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover"
+        : danger ? "bg-status-danger-fill/10 text-status-danger-text hover:bg-status-danger-fill/20"
+        : "bg-bg-surface text-text-muted hover:text-text-primary"
+      } ${loading ? "opacity-50" : ""}`}
+    >
+      {loading ? "Testing..." : label}
+    </button>
+  );
+}
+
+function OverviewTab({ timeRange }: { timeRange: string }) {
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [warnings, setWarnings] = useState<{ criticals: Warning[]; warnings: Warning[] }>({ criticals: [], warnings: [] });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const params = timeRange ? `?preset=${timeRange}` : "";
+    Promise.all([
+      api<OverviewData>(`/api/admin/overview${params}`).catch(() => null),
+      api<{ criticals: Warning[]; warnings: Warning[] }>("/api/admin/warnings").catch(() => ({ criticals: [], warnings: [] })),
+    ]).then(([overview, warns]) => { if (overview) setData(overview); setWarnings(warns); setLoading(false); });
+  }, [timeRange]);
+
+  if (loading) return <div className="text-text-muted text-sm text-center py-12">Loading...</div>;
+  if (!data) return <div className="text-status-danger-text text-sm text-center py-12">Failed to load overview</div>;
+
+  return (
+    <div className="space-y-6">
+      {warnings.criticals.map((w) => (
+        <div key={w.type} className="bg-red-500/10 border border-red-500/30 rounded-[16px] px-4 py-3 text-red-400 text-sm"><span className="font-medium">Critical:</span> {w.message}</div>
+      ))}
+      {warnings.warnings.map((w) => (
+        <div key={w.type} className="bg-amber-500/10 border border-amber-500/30 rounded-[16px] px-4 py-3 text-amber-400 text-sm"><span className="font-medium">Warning:</span> {w.message}</div>
+      ))}
+
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <StatCard label="Total Users" value={data.total_users} />
+        <StatCard label="Online Now" value={data.online_now} />
+        <StatCard label="Active Today" value={data.active_today} />
+        <StatCard label="Active 7 Days" value={data.active_7d} />
+        <StatCard label="Active 30 Days" value={data.active_30d} />
+      </div>
+
+      <div>
+        <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Model Usage</h3>
+        {data.model_usage.length === 0 ? <div className="text-text-muted text-sm">No model usage data</div> : (
+          <div className="space-y-2">
+            {data.model_usage.map((m) => (
+              <div key={m.model} className="bg-bg rounded-[14px] border border-border-subtle px-4 py-2 flex items-center justify-between">
+                <div><span className="text-sm font-medium text-text-primary">{m.model}</span><span className="text-xs text-text-muted ml-2">{m.percent}%</span></div>
+                <div className="text-xs text-text-muted">{m.requests} req · {((m.prompt_tokens + m.completion_tokens) / 1000).toFixed(1)}k tok</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function UsersTab({ timeRange: _timeRange }: { timeRange: string }) {
+  const [users, setUsers] = useState<Record<string, unknown>[]>([]);
+  const [total, setTotal] = useState(0);
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState("created_at");
+  const [sortDir, setSortDir] = useState(-1);
+  const [skip, setSkip] = useState(0);
+  const limit = 20;
+
+  useEffect(() => { loadUsers(); }, [search, sortBy, sortDir, skip]);
+
+  async function loadUsers() {
+    try {
+      const params = new URLSearchParams({ skip: String(skip), limit: String(limit), sort_by: sortBy, sort_dir: String(sortDir), ...(search ? { search } : {}) });
+      const data = await api<{ users: Record<string, unknown>[]; total: number }>(`/api/admin/users?${params}`);
+      setUsers(data.users); setTotal(data.total);
+    } catch {}
+  }
+
+  function handleSort(col: string) { if (sortBy === col) setSortDir((d) => d * -1); else { setSortBy(col); setSortDir(-1); } }
+
+  return (
+    <div className="space-y-4">
+      <input value={search} onChange={(e) => { setSearch(e.target.value); setSkip(0); }} placeholder="Search users..."
+        className="w-full max-w-sm px-4 py-2 rounded-pill bg-bg border border-border-subtle text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:border-btn-primary" />
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-border-subtle">
+            {[{ key: "username", label: "Username" },{ key: "role", label: "Role" },{ key: "status", label: "Status" },{ key: "created_at", label: "Created" },{ key: "last_active", label: "Last Active" }].map((col) => (
+              <th key={col.key} onClick={() => handleSort(col.key)} className="text-left px-3 py-2 text-text-muted font-medium cursor-pointer hover:text-text-primary">
+                {col.label}{sortBy === col.key && (sortDir === 1 ? " ↑" : " ↓")}
+              </th>
+            ))}
+          </tr></thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={String(u.id)} className="border-b border-border-subtle/50 hover:bg-bg-surface/50 transition-colors">
+                <td className="px-3 py-2 text-text-primary">{String(u.username)}</td>
+                <td className="px-3 py-2"><span className={`text-xs px-2 py-0.5 rounded-pill ${u.role === "admin" ? "bg-btn-primary/15 text-btn-primary" : "bg-bg-surface text-text-muted"}`}>{String(u.role)}</span></td>
+                <td className="px-3 py-2"><span className={`text-xs px-2 py-0.5 rounded-pill ${u.status === "active" ? "bg-green-500/20 text-green-400" : u.status === "suspended" ? "bg-amber-500/20 text-amber-400" : "bg-bg-surface text-text-muted"}`}>{String(u.status || "active")}</span></td>
+                <td className="px-3 py-2 text-text-muted text-xs">{formatDate(u.created_at)}</td>
+                <td className="px-3 py-2 text-text-muted text-xs">{formatDate(u.last_active)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex items-center justify-between text-sm text-text-muted">
+        <span>{total} users</span>
+        <div className="flex gap-2">
+          <button onClick={() => setSkip(Math.max(0, skip - limit))} disabled={skip === 0} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Prev</button>
+          <button onClick={() => setSkip(skip + limit)} disabled={skip + limit >= total} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Next</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AuditTab({ timeRange }: { timeRange: string }) {
+  const [entries, setEntries] = useState<Record<string, unknown>[]>([]);
+  const [total, setTotal] = useState(0);
+  const [skip, setSkip] = useState(0);
+  const limit = 50;
+
+  useEffect(() => { loadAudit(); }, [skip, timeRange]);
+
+  async function loadAudit() {
+    try {
+      const data = await api<{ entries: Record<string, unknown>[]; total: number }>(`/api/admin/audit?skip=${skip}&limit=${limit}`);
+      setEntries(data.entries); setTotal(data.total);
+    } catch {}
+  }
+
+  async function exportCsv() {
+    try {
+      const res = await fetch("/api/admin/audit/export", { credentials: "include" });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "audit_log.csv"; a.click(); URL.revokeObjectURL(url);
+    } catch {}
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-heading font-semibold text-text-primary">Audit Log</h3>
+        <button onClick={exportCsv} className="text-xs px-3 py-1 rounded-pill bg-bg border border-border-subtle text-text-muted hover:text-text-primary transition-colors">Export CSV</button>
+      </div>
+      {entries.length === 0 ? <div className="text-text-muted text-sm text-center py-12">No entries</div> : (
+        <div className="space-y-2">
+          {entries.map((e) => (
+            <div key={String(e.id)} className="bg-bg rounded-[14px] border border-border-subtle px-4 py-2 flex items-center justify-between text-sm">
+              <div><span className="font-medium text-text-primary">{String(e.action)}</span>{String(e.target_type || "") && <span className="text-text-muted ml-2">→ {String(e.target_type)}</span>}</div>
+              <div className="text-xs text-text-muted">{formatDate(e.created_at)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center justify-between text-sm text-text-muted">
+        <span>{total} entries</span>
+        <div className="flex gap-2">
+          <button onClick={() => setSkip(Math.max(0, skip - limit))} disabled={skip === 0} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Prev</button>
+          <button onClick={() => setSkip(skip + limit)} disabled={skip + limit >= total} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Next</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LogsTab({ timeRange }: { timeRange: string }) {
+  const [entries, setEntries] = useState<Record<string, unknown>[]>([]);
+  const [total, setTotal] = useState(0);
+  const [level, setLevel] = useState("");
+  const [component, setComponent] = useState("");
+  const [search, setSearch] = useState("");
+  const [skip, setSkip] = useState(0);
+  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
+  const [view, setView] = useState<"stream" | "errors">("stream");
+  const [errorGroups, setErrorGroups] = useState<Record<string, unknown>[]>([]);
+  const limit = 50;
+
+  useEffect(() => { if (view === "stream") loadLogs(); else loadErrorGroups(); }, [skip, level, component, search, timeRange, view]);
+
+  async function loadLogs() {
+    try {
+      const params = new URLSearchParams({ skip: String(skip), limit: String(limit) });
+      if (level) params.set("level", level); if (component) params.set("component", component); if (search) params.set("search", search); if (timeRange) params.set("preset", timeRange);
+      const data = await api<{ entries: Record<string, unknown>[]; total: number }>(`/api/admin/logs?${params}`);
+      setEntries(data.entries); setTotal(data.total);
+    } catch {}
+  }
+
+  async function loadErrorGroups() {
+    try {
+      const params = new URLSearchParams(); if (timeRange) params.set("preset", timeRange);
+      const data = await api<{ groups: Record<string, unknown>[] }>(`/api/admin/logs/errors?${params}`);
+      setErrorGroups(data.groups);
+    } catch {}
+  }
+
+  async function loadDetail(id: string) { try { const d = await api<{ entry: Record<string, unknown> }>(`/api/admin/logs/${id}`); setSelected(d.entry); } catch {} }
+
+  async function exportLogs(fmt: string) {
+    try {
+      const params = new URLSearchParams({ format: fmt }); if (timeRange) params.set("preset", timeRange);
+      const res = await fetch(`/api/admin/logs/export?${params}`, { credentials: "include" });
+      const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `logs.${fmt}`; a.click(); URL.revokeObjectURL(url);
+    } catch {}
+  }
+
+  const levelColors: Record<string, string> = { Critical: "bg-red-500/20 text-red-400", Error: "bg-red-500/15 text-red-400", Warning: "bg-amber-500/15 text-amber-400", Info: "bg-blue-500/15 text-blue-400", Debug: "bg-bg-surface text-text-muted" };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setView("stream")} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "stream" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Stream</button>
+        <button onClick={() => setView("errors")} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "errors" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Errors</button>
+        {view === "stream" && (
+          <>
+            <select value={level} onChange={(e) => { setLevel(e.target.value); setSkip(0); }} className="bg-bg border border-border-subtle rounded-pill px-3 py-1 text-xs text-text-primary"><option value="">All levels</option>{["Critical","Error","Warning","Info","Debug"].map((l) => <option key={l} value={l}>{l}</option>)}</select>
+            <select value={component} onChange={(e) => { setComponent(e.target.value); setSkip(0); }} className="bg-bg border border-border-subtle rounded-pill px-3 py-1 text-xs text-text-primary"><option value="">All</option>{["frontend","api","auth","model","agent","memory","database","plugin","system"].map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <input value={search} onChange={(e) => { setSearch(e.target.value); setSkip(0); }} placeholder="Search..." className="px-3 py-1 rounded-pill bg-bg border border-border-subtle text-xs text-text-primary placeholder:text-text-muted w-40" />
+          </>
+        )}
+        <div className="ml-auto flex gap-1">
+          <button onClick={() => exportLogs("csv")} className="text-xs px-3 py-1 rounded-pill bg-bg border border-border-subtle text-text-muted">CSV</button>
+          <button onClick={() => exportLogs("json")} className="text-xs px-3 py-1 rounded-pill bg-bg border border-border-subtle text-text-muted">JSON</button>
+        </div>
+      </div>
+
+      {view === "errors" ? (
+        <div className="space-y-2">
+          {errorGroups.length === 0 ? <div className="text-text-muted text-sm text-center py-8">No errors</div> : errorGroups.map((g, i) => (
+            <div key={i} className="bg-bg rounded-[14px] border border-border-subtle px-4 py-3">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2"><span className="text-xs px-2 py-0.5 rounded-pill bg-red-500/20 text-red-400">{String(g.component)}</span><span className="text-sm font-medium text-text-primary">{String(g.event)}</span></div>
+                <span className="text-xs font-mono text-red-400">x{String(g.count)}</span>
+              </div>
+              <div className="text-xs text-text-muted truncate">{String(g.sample_message)}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="space-y-1">
+            {entries.map((e) => (
+              <div key={String(e.id)} onClick={() => loadDetail(String(e.id))} className="bg-bg rounded-[12px] border border-border-subtle px-3 py-2 flex items-center gap-3 text-xs cursor-pointer hover:border-btn-primary/30 transition-colors">
+                <span className={`px-2 py-0.5 rounded-pill text-[10px] font-medium ${levelColors[String(e.level)] || "bg-bg-surface text-text-muted"}`}>{String(e.level)}</span>
+                <span className="text-text-muted w-16 shrink-0">{String(e.component || "")}</span>
+                <span className="text-text-primary truncate flex-1">{String(e.message || e.event || "")}</span>
+                <span className="text-text-muted shrink-0">{formatTime(e.timestamp)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between text-sm text-text-muted">
+            <span>{total} entries</span>
+            <div className="flex gap-2">
+              <button onClick={() => setSkip(Math.max(0, skip - limit))} disabled={skip === 0} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Prev</button>
+              <button onClick={() => setSkip(skip + limit)} disabled={skip + limit >= total} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Next</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {selected && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 animate-fadeIn" onClick={() => setSelected(null)}>
+          <div className="bg-bg rounded-[20px] border border-border-subtle p-6 max-w-2xl w-full max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-heading font-semibold text-text-primary">Log Detail</h3>
+              <button onClick={() => setSelected(null)} className="text-text-muted hover:text-text-primary"><IconClose size={16} /></button>
+            </div>
+            <pre className="text-xs text-text-primary bg-bg-surface rounded-[14px] p-4 overflow-x-auto whitespace-pre-wrap font-code">{JSON.stringify(selected, null, 2)}</pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AnalyticsTab({ timeRange }: { timeRange: string }) {
+  const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const params = timeRange ? `?preset=${timeRange}` : "";
+    api<Record<string, unknown>>(`/api/admin/analytics${params}`).then(setData).catch(() => {}).finally(() => setLoading(false));
+  }, [timeRange]);
+
+  if (loading) return <div className="text-text-muted text-sm text-center py-12">Loading...</div>;
+  if (!data) return <div className="text-text-muted text-sm text-center py-12">No analytics data</div>;
+
+  const chartData = (data.activity_chart || []) as { date: string; events: number }[];
+  const modelUsage = (data.model_usage || []) as { model: string; requests: number; percent: number }[];
+  const maxEvents = Math.max(...chartData.map((d) => d.events), 1);
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatCard label="Total Chats" value={Number(data.total_chats || 0)} />
+        <StatCard label="Total Messages" value={Number(data.total_messages || 0)} />
+        <StatCard label="Active Today" value={Number(data.active_today || 0)} />
+        <StatCard label="Online Now" value={Number(data.online_now || 0)} />
+      </div>
+      {chartData.length > 0 && (
+        <div>
+          <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Activity</h3>
+          <div className="bg-bg rounded-[16px] border border-border-subtle p-4">
+            <div className="flex items-end gap-1 h-32">
+              {chartData.slice(-30).map((d) => (
+                <div key={d.date} className="flex-1" title={`${d.date}: ${d.events}`}>
+                  <div className="w-full bg-btn-primary/40 rounded-t-sm transition-all min-h-[2px]" style={{ height: `${(d.events / maxEvents) * 100}%` }} />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between text-[10px] text-text-muted mt-1">
+              <span>{chartData[0]?.date}</span><span>{chartData[chartData.length - 1]?.date}</span>
+            </div>
+          </div>
+        </div>
+      )}
+      {modelUsage.length > 0 && (
+        <div>
+          <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Model Usage</h3>
+          <div className="space-y-2">
+            {modelUsage.map((m) => (
+              <div key={m.model} className="flex items-center gap-3">
+                <span className="text-sm text-text-primary w-32 truncate">{m.model}</span>
+                <div className="flex-1 bg-bg-surface rounded-pill h-4 overflow-hidden"><div className="h-full bg-btn-primary/60 rounded-pill transition-all" style={{ width: `${m.percent}%` }} /></div>
+                <span className="text-xs text-text-muted w-20 text-right">{m.percent}% ({m.requests})</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatDate(val: unknown): string { if (!val) return "\u2014"; try { return new Date(String(val)).toLocaleString(); } catch { return String(val); } }
+function formatTime(val: unknown): string { if (!val) return ""; try { return new Date(String(val)).toLocaleTimeString(); } catch { return String(val); } }

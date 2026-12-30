@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Build output
+frontend/dist/
+*.egg-info/
+
+# Bundle (downloaded installers, too large for git)
+bundle/
+
+# Runtime (generated at install time)
+runtime/
+
+# Data (databases, backups)
+data/
+
+# Models (too large for git)
+models/chat/
+models/coding/
+
+# Logs
+logs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment
+.env
+*.env.local
+secrets.env

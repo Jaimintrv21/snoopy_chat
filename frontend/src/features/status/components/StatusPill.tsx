@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+
 interface ModelStatus {
   total: number;
   chat: { total: number; available: string[]; busy: { name: string; user: string; pc: string }[] };
@@ -49,10 +50,12 @@ export function StatusPill() {
   const totalBusy = (status?.chat.busy.length ?? 0) + (status?.coding.busy.length ?? 0);
 
   return (
-    <div className="fixed right-4 top-1/2 -translate-y-1/2 z-40">
+    <div className="fixed right-3 top-1/2 -translate-y-1/2 z-40 max-sm:right-2 max-sm:top-auto max-sm:bottom-20 max-sm:translate-y-0">
       <div
         className={`bg-bg-surface border border-border-subtle shadow-lg transition-all duration-300 ease-bell ${
-          expanded ? "rounded-[20px] w-56 p-4" : "rounded-pill px-4 py-2.5 cursor-pointer"
+          expanded
+            ? "rounded-[20px] w-56 p-4 max-sm:w-48 max-sm:p-3"
+            : "rounded-pill px-4 py-2.5 cursor-pointer max-sm:px-3 max-sm:py-2"
         }`}
         onClick={() => !expanded && setExpanded(true)}
       >
@@ -77,51 +80,8 @@ export function StatusPill() {
               </button>
             </div>
 
-            <div>
-              <span className="text-[11px] font-medium text-text-muted uppercase tracking-wider">Chat</span>
-              <div className="mt-1.5 space-y-1">
-                {status?.chat.available.map((m) => (
-                  <div key={m} className="flex items-center gap-2 text-xs px-2.5 py-1 rounded-pill bg-bg">
-                    <span className="w-1.5 h-1.5 rounded-pill bg-status-success-fill" />
-                    <span className="text-text-primary truncate">{m}</span>
-                    <span className="ml-auto text-text-muted text-[10px]">free</span>
-                  </div>
-                ))}
-                {status?.chat.busy.map((m) => (
-                  <div key={m.name} className="flex items-center gap-2 text-xs px-2.5 py-1 rounded-pill bg-bg">
-                    <span className="w-1.5 h-1.5 rounded-pill bg-status-warning-fill" />
-                    <span className="text-text-primary truncate">{m.name}</span>
-                    <span className="ml-auto text-text-muted text-[10px]">busy</span>
-                  </div>
-                ))}
-                {(status?.chat.total ?? 0) === 0 && (
-                  <span className="text-xs text-text-muted px-2.5">No chat models</span>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <span className="text-[11px] font-medium text-text-muted uppercase tracking-wider">Coding</span>
-              <div className="mt-1.5 space-y-1">
-                {status?.coding.available.map((m) => (
-                  <div key={m} className="flex items-center gap-2 text-xs px-2.5 py-1 rounded-pill bg-bg">
-                    <span className="w-1.5 h-1.5 rounded-pill bg-status-success-fill" />
-                    <span className="text-text-primary truncate">{m}</span>
-                    <span className="ml-auto text-text-muted text-[10px]">free</span>
-                  </div>
-                ))}
-                {status?.coding.busy.map((m) => (
-                  <div key={m.name} className="flex items-center gap-2 text-xs px-2.5 py-1 rounded-pill bg-bg">
-                    <span className="w-1.5 h-1.5 rounded-pill bg-status-warning-fill" />
-                    <span className="text-text-primary truncate">{m.name}</span>
-                    <span className="ml-auto text-text-muted text-[10px]">busy</span>
-                  </div>
-                ))}
-                {(status?.coding.total ?? 0) === 0 && (
-                  <span className="text-xs text-text-muted px-2.5">No coding models</span>
-                )}
-              </div>
-            </div>
+            <ModelSection title="Chat" models={status?.chat} />
+            <ModelSection title="Coding" models={status?.coding} />
 
             <div className="pt-2 border-t border-border-subtle">
               <div className="flex items-center justify-between text-xs">
@@ -138,6 +98,38 @@ export function StatusPill() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ModelSection({ title, models }: {
+  title: string;
+  models?: { total: number; available: string[]; busy: { name: string; user: string; pc: string }[] };
+}) {
+  return (
+    <div>
+      <span className="text-[11px] font-medium text-text-muted uppercase tracking-wider">{title}</span>
+      <div className="mt-1.5 space-y-1">
+        {models?.available.map((m) => (
+          <ModelRow key={m} name={m} status="free" />
+        ))}
+        {models?.busy.map((m) => (
+          <ModelRow key={m.name} name={m.name} status="busy" />
+        ))}
+        {(models?.total ?? 0) === 0 && (
+          <span className="text-xs text-text-muted px-2.5">No {title.toLowerCase()} models</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ModelRow({ name, status }: { name: string; status: "free" | "busy" }) {
+  return (
+    <div className="flex items-center gap-2 text-xs px-2.5 py-1 rounded-pill bg-bg">
+      <span className={`w-1.5 h-1.5 rounded-pill ${status === "free" ? "bg-status-success-fill" : "bg-status-warning-fill"}`} />
+      <span className="text-text-primary truncate">{name}</span>
+      <span className="ml-auto text-text-muted text-[10px]">{status}</span>
     </div>
   );
 }

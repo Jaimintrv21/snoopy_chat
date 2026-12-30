@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from bson import ObjectId
@@ -10,6 +10,9 @@ from ...domain.interfaces import ActivityLog
 from .mongodb import MongoDB
 
 log = logging.getLogger(__name__)
+
+HEARTBEAT_INTERVAL = 30  # seconds
+ACTIVE_THRESHOLD = 120  # 2 minutes — user considered idle after this
 
 
 class MongoActivityLog(ActivityLog):
@@ -88,3 +91,169 @@ class MongoActivityLog(ActivityLog):
         if session_id:
             query["session_id"] = session_id
         await self._db.db.heartbeats.delete_many(query)
+
+    async def record_heartbeat_tick(self, user_id: str, session_id: str, tab_id: str) -> None:
+        now = datetime.now(timezone.utc)
+        await self._db.db.activity_ticks.insert_one({
+            "user_id": user_id,
+            "session_id": session_id,
+            "tab_id": tab_id,
+            "ts": now,
+        })
+
+    async def get_active_time(self, user_id: str,
+                              start: Optional[datetime] = None,
+                              end: Optional[datetime] = None) -> dict:
+        query: dict = {"user_id": user_id}
+        date_filter: dict = {}
+        if start:
+            date_filter["$gte"] = start
+        if end:
+            date_filter["$lte"] = end
+        if date_filter:
+            query["ts"] = date_filter
+
+        ticks: list[datetime] = []
+        cursor = self._db.db.activity_ticks.find(query).sort("ts", 1)
+        async for doc in cursor:
+            ticks.append(doc["ts"])
+
+        if not ticks:
+            return {"total_seconds": 0, "sessions": [], "daily": {}}
+
+        # Deduplicate overlapping tabs: merge ticks within HEARTBEAT_INTERVAL
+        merged = _merge_ticks(ticks)
+        total_seconds = sum(s["duration"] for s in merged)
+
+        daily: dict[str, float] = {}
+        for s in merged:
+            day = s["start"].strftime("%Y-%m-%d")
+            daily[day] = daily.get(day, 0) + s["duration"]
+
+        return {
+            "total_seconds": total_seconds,
+            "sessions": [
+                {"start": s["start"].isoformat(), "end": s["end"].isoformat(), "duration": s["duration"]}
+                for s in merged[-100:]
+            ],
+            "daily": daily,
+        }
+
+    async def get_stats(self, start: Optional[datetime] = None,
+                        end: Optional[datetime] = None) -> dict:
+        now = datetime.now(timezone.utc)
+        threshold = now - timedelta(seconds=ACTIVE_THRESHOLD)
+
+        online_cursor = self._db.db.heartbeats.find({"last_seen": {"$gte": threshold}})
+        online_ids: set[str] = set()
+        async for doc in online_cursor:
+            online_ids.add(doc["user_id"])
+
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = today_start - timedelta(days=7)
+        month_start = today_start - timedelta(days=30)
+
+        def _build_query(since: datetime) -> dict:
+            q: dict = {"created_at": {"$gte": since}}
+            if end:
+                q["created_at"]["$lte"] = end
+            return q
+
+        active_today = await self._db.db.activity_events.distinct("user_id", _build_query(today_start))
+        active_7d = await self._db.db.activity_events.distinct("user_id", _build_query(week_start))
+        active_30d = await self._db.db.activity_events.distinct("user_id", _build_query(month_start))
+
+        total_users = await self._db.db.users.count_documents({})
+
+        return {
+            "total_users": total_users,
+            "online_now": len(online_ids),
+            "active_today": len(active_today),
+            "active_7d": len(active_7d),
+            "active_30d": len(active_30d),
+        }
+
+    async def get_model_usage(self, start: Optional[datetime] = None,
+                              end: Optional[datetime] = None) -> list[dict]:
+        query: dict = {"event_type": "chat_message"}
+        if start or end:
+            date_filter: dict = {}
+            if start:
+                date_filter["$gte"] = start
+            if end:
+                date_filter["$lte"] = end
+            query["created_at"] = date_filter
+
+        pipeline = [
+            {"$match": query},
+            {"$group": {
+                "_id": "$details.model",
+                "count": {"$sum": 1},
+                "prompt_tokens": {"$sum": {"$ifNull": ["$details.prompt_tokens", 0]}},
+                "completion_tokens": {"$sum": {"$ifNull": ["$details.completion_tokens", 0]}},
+            }},
+            {"$sort": {"count": -1}},
+        ]
+        results = []
+        async for doc in self._db.db.activity_events.aggregate(pipeline):
+            results.append({
+                "model": doc["_id"] or "unknown",
+                "requests": doc["count"],
+                "prompt_tokens": doc["prompt_tokens"],
+                "completion_tokens": doc["completion_tokens"],
+            })
+        return results
+
+    async def get_activity_chart(self, start: Optional[datetime] = None,
+                                 end: Optional[datetime] = None,
+                                 interval: str = "day") -> list[dict]:
+        now = datetime.now(timezone.utc)
+        if not start:
+            start = now - timedelta(days=30)
+        if not end:
+            end = now
+
+        date_format = "%Y-%m-%d" if interval == "day" else "%Y-%m-%d %H:00"
+
+        pipeline = [
+            {"$match": {"created_at": {"$gte": start, "$lte": end}}},
+            {"$group": {
+                "_id": {"$dateToString": {"format": date_format, "date": "$created_at"}},
+                "events": {"$sum": 1},
+                "users": {"$addToSet": "$user_id"},
+            }},
+            {"$project": {
+                "_id": 0,
+                "date": "$_id",
+                "events": 1,
+                "active_users": {"$size": "$users"},
+            }},
+            {"$sort": {"date": 1}},
+        ]
+        results = []
+        async for doc in self._db.db.activity_events.aggregate(pipeline):
+            results.append(doc)
+        return results
+
+
+def _merge_ticks(ticks: list[datetime]) -> list[dict]:
+    if not ticks:
+        return []
+
+    gap = timedelta(seconds=HEARTBEAT_INTERVAL * 2)
+    segments = []
+    seg_start = ticks[0]
+    seg_end = ticks[0]
+
+    for t in ticks[1:]:
+        if t - seg_end <= gap:
+            seg_end = t
+        else:
+            duration = (seg_end - seg_start).total_seconds() + HEARTBEAT_INTERVAL
+            segments.append({"start": seg_start, "end": seg_end, "duration": duration})
+            seg_start = t
+            seg_end = t
+
+    duration = (seg_end - seg_start).total_seconds() + HEARTBEAT_INTERVAL
+    segments.append({"start": seg_start, "end": seg_end, "duration": duration})
+    return segments
