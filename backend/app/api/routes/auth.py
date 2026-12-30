@@ -39,9 +39,11 @@ class PasswordChangeRequest(BaseModel):
 
 
 class ProfileUpdateRequest(BaseModel):
+    display_name: str = Field(default=None, max_length=100)
     first_name: str = Field(default=None, max_length=50)
     surname: str = Field(default=None, max_length=50)
     email: str = Field(default=None, max_length=200)
+    avatar: str = Field(default=None, max_length=500)
 
 
 async def signup(request: Request) -> JSONResponse:

@@ -27,6 +27,11 @@ class ModelInfo:
     current_user: str = ""
     instinct: int = 1
     busy_since: float = 0.0
+    active_users: list = field(default_factory=list)
+
+    @property
+    def has_capacity(self) -> bool:
+        return len(self.active_users) < self.instinct
 
 
 class ModelRegistry(ABC):

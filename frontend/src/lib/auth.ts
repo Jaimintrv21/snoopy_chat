@@ -23,6 +23,7 @@ export interface User {
   role: "admin" | "user";
   status: string;
   email?: string;
+  avatar?: string;
   settings?: Record<string, unknown>;
   temp_password?: boolean;
 }

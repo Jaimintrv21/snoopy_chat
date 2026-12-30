@@ -100,7 +100,7 @@ async def send_message(request: Request) -> StreamingResponse:
         from ...domain.interfaces import ModelCategory
         cat = ModelCategory.CODING if mode == "code" else ModelCategory.CHAT
         available = await registry.get_available_models(cat)
-        available = [m for m in available if not m.busy]
+        available = [m for m in available if m.has_capacity]
         if not available:
             return JSONResponse({
                 "error": f"No {cat.value} models available right now. Check the status pill for model availability."
@@ -162,7 +162,7 @@ async def send_message(request: Request) -> StreamingResponse:
         except asyncio.CancelledError:
             yield f"data: {json.dumps({'stopped': True})}\n\n"
         finally:
-            await registry.mark_free(model_name, pc_name)
+            await registry.mark_free(model_name, pc_name, user["uid"])
             if full_response:
                 await app.state.chat_repo.add_message(chat_id, user["uid"], {
                     "role": "assistant",

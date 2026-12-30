@@ -127,7 +127,7 @@ export function StatusPill() {
 
 function ModelSection({ title, models }: {
   title: string;
-  models?: { total: number; available: string[]; busy: { name: string; user: string; pc: string }[] };
+  models?: { total: number; available: string[]; busy: { name: string; user: string; pc: string; active?: number; instinct?: number }[] };
 }) {
   return (
     <div>
@@ -137,7 +137,7 @@ function ModelSection({ title, models }: {
           <ModelRow key={m} name={m} status="free" />
         ))}
         {models?.busy.map((m) => (
-          <ModelRow key={m.name} name={m.name} status="busy" />
+          <ModelRow key={m.name} name={m.name} status="busy" detail={m.active && m.instinct ? `${m.active}/${m.instinct}` : undefined} />
         ))}
         {(models?.total ?? 0) === 0 && (
           <span className="text-xs text-text-muted px-2.5">No {title.toLowerCase()} models</span>
@@ -147,12 +147,12 @@ function ModelSection({ title, models }: {
   );
 }
 
-function ModelRow({ name, status }: { name: string; status: "free" | "busy" }) {
+function ModelRow({ name, status, detail }: { name: string; status: "free" | "busy"; detail?: string }) {
   return (
     <div className="flex items-center gap-2 text-xs px-2.5 py-1 rounded-pill bg-bg">
       <span className={`w-1.5 h-1.5 rounded-pill ${status === "free" ? "bg-status-success-fill" : "bg-status-warning-fill"}`} />
       <span className="text-text-primary truncate">{name}</span>
-      <span className="ml-auto text-text-muted text-[10px]">{status}</span>
+      <span className="ml-auto text-text-muted text-[10px]">{detail ? `${detail} busy` : status}</span>
     </div>
   );
 }

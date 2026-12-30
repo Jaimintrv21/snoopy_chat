@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { IconCopy, IconThumbUp, IconThumbDown, IconRefresh, IconCheck } from "@/components/icons";
 import { MarkdownContent } from "./MarkdownContent";
 import { Avatar } from "@/components/ui/Avatar";
+import { useAuthStore } from "@/lib/auth";
 
 interface Message {
   id: string;
@@ -16,6 +17,7 @@ const SNOOPY_SVG = `<svg width="24" height="24" viewBox="0 0 256 256" fill="none
 
 export function MessageBubble({ message, onRetry }: { message: Message; onRetry?: () => void }) {
   const isUser = message.role === "user";
+  const { user } = useAuthStore();
   const [copied, setCopied] = useState(false);
   const [rating, setRating] = useState<"" | "like" | "dislike">("");
 
@@ -51,7 +53,7 @@ export function MessageBubble({ message, onRetry }: { message: Message; onRetry?
             </div>
           </div>
         </div>
-        <Avatar size={28} className="mt-1" />
+        <Avatar userId={user?.id} username={user?.username || user?.display_name || ""} avatarUrl={user?.avatar || undefined} size={28} className="mt-1" />
       </div>
     );
   }

@@ -130,20 +130,43 @@ class InMemoryModelRegistry(ModelRegistry):
         key = f"{pc}:{name}"
         if key in self._models:
             m = self._models[key]
-            self._models[key] = ModelInfo(**{**m.__dict__, "busy": True, "current_user": user_id, "busy_since": time.time()})
+            users = list(m.active_users)
+            if user_id not in users:
+                users.append(user_id)
+            at_capacity = len(users) >= m.instinct
+            self._models[key] = ModelInfo(**{
+                **m.__dict__,
+                "active_users": users,
+                "busy": at_capacity,
+                "current_user": user_id,
+                "busy_since": time.time() if at_capacity else m.busy_since or time.time(),
+            })
 
-    async def mark_free(self, name: str, pc: str) -> None:
+    async def mark_free(self, name: str, pc: str, user_id: str = "") -> None:
         key = f"{pc}:{name}"
         if key in self._models:
             m = self._models[key]
-            self._models[key] = ModelInfo(**{**m.__dict__, "busy": False, "current_user": "", "busy_since": 0.0})
+            users = [u for u in m.active_users if u != user_id] if user_id else []
+            self._models[key] = ModelInfo(**{
+                **m.__dict__,
+                "active_users": users,
+                "busy": len(users) >= m.instinct,
+                "current_user": users[-1] if users else "",
+                "busy_since": m.busy_since if users else 0.0,
+            })
 
     async def cleanup_stale(self, timeout: float = 60.0) -> list[str]:
         now = time.time()
         freed = []
         for key, m in list(self._models.items()):
-            if m.busy and m.busy_since > 0 and (now - m.busy_since) > timeout:
-                self._models[key] = ModelInfo(**{**m.__dict__, "busy": False, "current_user": "", "busy_since": 0.0})
+            if m.active_users and m.busy_since > 0 and (now - m.busy_since) > timeout:
+                self._models[key] = ModelInfo(**{
+                    **m.__dict__,
+                    "active_users": [],
+                    "busy": False,
+                    "current_user": "",
+                    "busy_since": 0.0,
+                })
                 freed.append(m.name)
                 log.info("Auto-freed stale model %s (busy %.0fs)", m.name, now - m.busy_since,
                          extra={"component": "model", "event": "stale_cleanup"})
@@ -159,15 +182,17 @@ class InMemoryModelRegistry(ModelRegistry):
             "total": len(models),
             "chat": {
                 "total": len(chat_models),
-                "available": [m.name for m in chat_models if not m.busy],
-                "busy": [{"name": m.name, "user": m.current_user, "pc": m.pc_name}
-                         for m in chat_models if m.busy],
+                "available": [m.name for m in chat_models if m.has_capacity],
+                "busy": [{"name": m.name, "user": m.current_user, "pc": m.pc_name,
+                          "active": len(m.active_users), "instinct": m.instinct}
+                         for m in chat_models if not m.has_capacity],
             },
             "coding": {
                 "total": len(coding_models),
-                "available": [m.name for m in coding_models if not m.busy],
-                "busy": [{"name": m.name, "user": m.current_user, "pc": m.pc_name}
-                         for m in coding_models if m.busy],
+                "available": [m.name for m in coding_models if m.has_capacity],
+                "busy": [{"name": m.name, "user": m.current_user, "pc": m.pc_name,
+                          "active": len(m.active_users), "instinct": m.instinct}
+                         for m in coding_models if not m.has_capacity],
             },
         }
 

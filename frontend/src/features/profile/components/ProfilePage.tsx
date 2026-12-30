@@ -15,14 +15,14 @@ const SNOOPY_AVATARS = [
 ];
 
 export function ProfilePage() {
-  const { user } = useAuthStore();
+  const { user, checkAuth } = useAuthStore();
   const [activeTab, setActiveTab] = useState<"profile" | "settings" | "privacy">("profile");
   const [displayName, setDisplayName] = useState(user?.display_name || "");
   const [email, setEmail] = useState(user?.email || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [saved, setSaved] = useState(false);
-  const [selectedAvatar, setSelectedAvatar] = useState(user?.settings?.avatar ? String(user.settings.avatar) : "");
+  const [selectedAvatar, setSelectedAvatar] = useState(user?.avatar || (user?.settings?.avatar ? String(user.settings.avatar) : ""));
   const [uploading, setUploading] = useState(false);
   const [avatarKey, setAvatarKey] = useState(0);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -42,6 +42,7 @@ export function ProfilePage() {
       if (res.ok) {
         setSelectedAvatar("");
         setAvatarKey((k) => k + 1);
+        await checkAuth();
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
       }
@@ -65,7 +66,7 @@ export function ProfilePage() {
         body: JSON.stringify({ display_name: displayName, email, avatar: selectedAvatar || undefined }),
         credentials: "same-origin",
       });
-      if (res.ok) { setSaved(true); setTimeout(() => setSaved(false), 2000); }
+      if (res.ok) { await checkAuth(); setSaved(true); setTimeout(() => setSaved(false), 2000); }
     } catch {}
   }
 
