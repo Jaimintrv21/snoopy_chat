@@ -21,14 +21,14 @@ $JavaMajor   = 21
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocol]::Tls12
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Root   = Split-Path -Parent $env:SNOOPY_BAT
 $Bundle = Join-Path $Root 'bundle'
 $Tools  = Join-Path $Bundle '_tools'
 $Failed = New-Object System.Collections.ArrayList
 
 function Step($t) { Write-Host "`n=== $t ===" -ForegroundColor Cyan }
-function Dir($p)  { New-Item -ItemType Directory -Force -Path $p | Out-Null; return $p }
+function Ensure-Dir($p) { if (-not (Test-Path $p)) { New-Item -ItemType Directory -Force -Path $p | Out-Null }; return $p }
 function Run($exe, [string[]]$a) {
     & $exe @a
     if ($LASTEXITCODE -ne 0) { throw "$exe failed with code $LASTEXITCODE" }
@@ -71,14 +71,14 @@ try {
     Write-Host "Folder: $Root   Free space: $free GB"
     if ($free -lt 40) { Write-Host 'WARNING: less than 40 GB free.' -ForegroundColor Yellow }
 
-    $Inst  = Dir (Join-Path $Bundle 'installers')
-    $Arch  = Dir (Join-Path $Bundle 'archives')
-    $Wheel = Dir (Join-Path $Bundle 'wheels')
-    $Pkgs  = Dir (Join-Path $Bundle 'conda\pkgs')
-    $Npm   = Dir (Join-Path $Bundle 'npm-cache')
-    Dir $Tools | Out-Null
-    $Backend  = Dir (Join-Path $Root 'backend')
-    $Frontend = Dir (Join-Path $Root 'frontend')
+    $Inst  = Ensure-Dir (Join-Path $Bundle 'installers')
+    $Arch  = Ensure-Dir (Join-Path $Bundle 'archives')
+    $Wheel = Ensure-Dir (Join-Path $Bundle 'wheels')
+    $Pkgs  = Ensure-Dir (Join-Path $Bundle 'conda\pkgs')
+    $Npm   = Ensure-Dir (Join-Path $Bundle 'npm-cache')
+    Ensure-Dir $Tools | Out-Null
+    $Backend  = Ensure-Dir (Join-Path $Root 'backend')
+    $Frontend = Ensure-Dir (Join-Path $Root 'frontend')
 
     # Default dependency lists. If the project already has these files, they are used as they are.
     $req = Join-Path $Backend 'requirements.txt'
@@ -188,14 +188,39 @@ mypy==2.5.0
     Try-Part 'Ollama' { Get-GitHubAsset 'ollama/ollama' '^ollama-windows-amd64\.zip$' "$Arch\ollama.zip" }
     if ($AmdGpu) { Try-Part 'Ollama AMD files' { Get-GitHubAsset 'ollama/ollama' '^ollama-windows-amd64-rocm\.zip$' "$Arch\ollama-rocm.zip" } }
     Try-Part 'ripgrep' { Get-GitHubAsset 'BurntSushi/ripgrep' 'x86_64-pc-windows-msvc\.zip$' "$Arch\ripgrep.zip" }
-    Try-Part 'llama.cpp' { Get-GitHubAsset 'ggml-org/llama.cpp' '^llama-.*-bin-win-vulkan-x64\.zip$' "$Arch\llama.zip" }
+    Try-Part 'llama.cpp' {
+        if (-not (Test-Path "$Arch\llama.zip")) {
+            # Binaries are on nightly b##### releases, not the tagged release
+            $page = Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=5" -Headers @{ 'User-Agent' = 'snoopy-chat' }
+            $found = $false
+            foreach ($rel in $page) {
+                $asset = $rel.assets | Where-Object { $_.name -match 'bin-win-vulkan-x64\.zip$' } | Select-Object -First 1
+                if ($asset) {
+                    Get-File $asset.browser_download_url "$Arch\llama.zip" $null
+                    Add-Content (Join-Path $Bundle 'versions.txt') "ggml-org/llama.cpp $($rel.tag_name) $($asset.name)"
+                    $found = $true; break
+                }
+            }
+            if (-not $found) { throw 'no Windows Vulkan x64 build found in recent llama.cpp releases' }
+        }
+    }
 
     Step 'Conda packages and Python wheels'
     Try-Part 'Python packages' {
         $mf = Join-Path $Tools 'miniforge'
         if (-not (Test-Path "$mf\Scripts\conda.exe")) {
-            $p = Start-Process "$Inst\miniforge.exe" -Wait -PassThru -ArgumentList "/InstallationType=JustMe /RegisterPython=0 /AddToPath=0 /S /D=$mf"
-            if ($p.ExitCode -ne 0) { throw 'Miniforge setup failed' }
+            # Miniforge installer rejects paths with spaces, so install to a temp path first
+            if ($mf -match '\s') {
+                $mfTemp = 'C:\snoopy_mf_tmp'
+                if (Test-Path $mfTemp) { Remove-Item $mfTemp -Recurse -Force }
+                $p = Start-Process "$Inst\miniforge.exe" -Wait -PassThru -ArgumentList "/InstallationType=JustMe /RegisterPython=0 /AddToPath=0 /S /D=$mfTemp"
+                if ($p.ExitCode -ne 0) { throw 'Miniforge setup failed' }
+                Ensure-Dir (Split-Path $mf) | Out-Null
+                Move-Item $mfTemp $mf -Force
+            } else {
+                $p = Start-Process "$Inst\miniforge.exe" -Wait -PassThru -ArgumentList "/InstallationType=JustMe /RegisterPython=0 /AddToPath=0 /S /D=$mf"
+                if ($p.ExitCode -ne 0) { throw 'Miniforge setup failed' }
+            }
         }
         $env:CONDA_PKGS_DIRS = $Pkgs
         $pyenv = Join-Path $Tools 'pyenv'
@@ -228,7 +253,7 @@ open(sys.argv[2], "w").write("\n".join(lines) + "\n")
 
     Step 'Frontend packages and test browser'
     Try-Part 'npm packages' {
-        $nd = Dir (Join-Path $Tools 'node')
+        $nd = Ensure-Dir (Join-Path $Tools 'node')
         if (-not (Get-ChildItem $nd -Recurse -Filter node.exe | Select-Object -First 1)) { Run 'tar.exe' @('-xf',"$Arch\node.zip",'-C',$nd) }
         $nodeDir = (Get-ChildItem $nd -Recurse -Filter node.exe | Select-Object -First 1).DirectoryName
         $env:PATH = "$nodeDir;$env:PATH"
@@ -247,9 +272,9 @@ open(sys.argv[2], "w").write("\n".join(lines) + "\n")
 
     Step 'AI models (large, can take a long time)'
     Try-Part 'Models' {
-        $od = Dir (Join-Path $Tools 'ollama')
+        $od = Ensure-Dir (Join-Path $Tools 'ollama')
         if (-not (Test-Path "$od\ollama.exe")) { Run 'tar.exe' @('-xf',"$Arch\ollama.zip",'-C',$od) }
-        $env:OLLAMA_MODELS = Dir (Join-Path $Bundle 'models\ollama')
+        $env:OLLAMA_MODELS = Ensure-Dir (Join-Path $Bundle 'models\ollama')
         $env:OLLAMA_HOST = '127.0.0.1:11555'
         $env:OLLAMA_NO_CLOUD = '1'
         $srv = Start-Process "$od\ollama.exe" -ArgumentList 'serve' -PassThru -WindowStyle Hidden
@@ -260,18 +285,25 @@ open(sys.argv[2], "w").write("\n".join(lines) + "\n")
     }
 
     Step 'Checksums'
-    $items = @()
-    foreach ($d in 'installers','archives','wheels','npm-cache\_cacache\content-v2','browsers','models\ollama\blobs') {
-        $p = Join-Path $Bundle $d
-        if (Test-Path $p) { $items += Get-ChildItem $p -Recurse -File | Where-Object { $_.Extension -ne '.part' } }
+    Try-Part 'Checksums' {
+        # Skip model blobs — Ollama verifies its own SHA256 on pull, and they're multi-GB
+        $items = @()
+        foreach ($d in 'installers','archives','wheels','npm-cache\_cacache\content-v2','browsers') {
+            $p = Join-Path $Bundle $d
+            if (Test-Path $p) { $items += Get-ChildItem $p -Recurse -File | Where-Object { $_.Extension -ne '.part' } }
+        }
+        if (Test-Path $Pkgs) { $items += Get-ChildItem $Pkgs -File | Where-Object { $_.Name -match '\.(conda|tar\.bz2)$' } }
+        $items += Get-Item "$Bundle\conda\explicit.txt" -ErrorAction SilentlyContinue
+        $items = @($items | Where-Object { $_ })
+        if ($items.Count -gt 0) {
+            $i = 0
+            $items | ForEach-Object {
+                $i++; if ($i % 50 -eq 0) { Write-Host "  hashing $i / $($items.Count)..." }
+                [pscustomobject]@{ Path = $_.FullName.Substring($Bundle.Length + 1); Hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+            } | Export-Csv "$Bundle\manifest.csv" -NoTypeInformation
+        }
+        Write-Host "$($items.Count) files checksummed."
     }
-    $items += Get-ChildItem $Pkgs -File | Where-Object { $_.Name -match '\.(conda|tar\.bz2)$' }
-    $items += Get-Item "$Bundle\conda\explicit.txt" -ErrorAction SilentlyContinue
-    $items = @($items | Where-Object { $_ })
-    $items | ForEach-Object {
-        [pscustomobject]@{ Path = $_.FullName.Substring($Bundle.Length + 1); Hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
-    } | Export-Csv "$Bundle\manifest.csv" -NoTypeInformation
-    Write-Host "$($items.Count) files recorded."
 }
 catch {
     Write-Host "STOPPED: $($_.Exception.Message)" -ForegroundColor Red

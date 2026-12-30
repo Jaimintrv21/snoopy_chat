@@ -14,7 +14,7 @@ def _root() -> Path:
 def _load_paths_json() -> dict:
     p = _root() / "runtime" / "paths.json"
     if p.exists():
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8-sig"))
     return {}
 
 
@@ -100,6 +100,8 @@ class AppConfig:
             "OLLAMA_HOST",
             f"http://127.0.0.1:{paths.get('ollama_port', 11435)}"
         )
+        if ollama_host and not ollama_host.startswith(("http://", "https://")):
+            ollama_host = f"http://{ollama_host}"
 
         return cls(
             root_dir=root,

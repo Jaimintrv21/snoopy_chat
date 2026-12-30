@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 from typing import Optional
 
@@ -36,27 +37,49 @@ async def get_current_user(request: Request) -> Optional[dict]:
     return payload
 
 
-def require_auth(func):
+async def _do_auth(request: Request) -> dict:
+    user = await get_current_user(request)
+    if not user:
+        raise AuthenticationError()
+    request.state.user = user
+    user_id_var.set(user.get("uid", ""))
+    return user
+
+
+def require_auth(func_or_request):
+    """Use as @require_auth decorator OR await require_auth(request)."""
+    if isinstance(func_or_request, Request):
+        return _do_auth(func_or_request)
+    func = func_or_request
+    @functools.wraps(func)
     async def wrapper(request: Request, *args, **kwargs):
-        user = await get_current_user(request)
-        if not user:
-            return JSONResponse({"error": "Not authenticated"}, status_code=401)
-        request.state.user = user
-        user_id_var.set(user.get("uid", ""))
+        await _do_auth(request)
         return await func(request, *args, **kwargs)
-    wrapper.__name__ = func.__name__
     return wrapper
 
 
-def require_admin(func):
+def require_admin(func_or_request):
+    """Use as @require_admin decorator OR await require_admin(request)."""
+    if isinstance(func_or_request, Request):
+        async def _check():
+            user = await _do_auth(func_or_request)
+            if user.get("role") != "admin":
+                raise AuthorizationError()
+            return user
+        return _check()
+    func = func_or_request
+    @functools.wraps(func)
     async def wrapper(request: Request, *args, **kwargs):
-        user = await get_current_user(request)
-        if not user:
-            return JSONResponse({"error": "Not authenticated"}, status_code=401)
+        user = await _do_auth(request)
         if user.get("role") != "admin":
             return JSONResponse({"error": "Admin access required"}, status_code=403)
-        request.state.user = user
-        user_id_var.set(user.get("uid", ""))
         return await func(request, *args, **kwargs)
-    wrapper.__name__ = func.__name__
     return wrapper
+
+
+class AuthorizationError(Exception):
+    pass
+
+
+class AuthenticationError(Exception):
+    pass

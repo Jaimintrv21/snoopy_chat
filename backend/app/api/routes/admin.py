@@ -121,6 +121,10 @@ async def admin_reset_password(request: Request) -> JSONResponse:
         request.state.user["uid"], "admin_reset_password",
         {"target_user": user_id},
     )
+    audit = getattr(request.app.state, "audit_log", None)
+    if audit:
+        await audit.record(request.state.user["uid"], "reset_password", "user", user_id,
+                           ip=request.client.host if request.client else "")
     return JSONResponse({"ok": True})
 
 
@@ -143,6 +147,10 @@ async def admin_delete_user(request: Request) -> JSONResponse:
             request.state.user["uid"], "admin_delete_user",
             {"target_user": user_id},
         )
+        audit = getattr(request.app.state, "audit_log", None)
+        if audit:
+            await audit.record(request.state.user["uid"], "delete_user", "user", user_id,
+                               ip=request.client.host if request.client else "")
 
     return JSONResponse({"ok": ok})
 
@@ -154,9 +162,15 @@ async def admin_settings(request: Request) -> JSONResponse:
 
     body = await request.json()
     allowed = {"self_signup", "home_network", "default_chat_model", "default_coding_model"}
+    changes = {}
     for key in body:
         if key in allowed:
             request.app.state.app_settings[key] = body[key]
+            changes[key] = body[key]
+    audit = getattr(request.app.state, "audit_log", None)
+    if audit and changes:
+        await audit.record(request.state.user["uid"], "update_settings", "settings", "",
+                           details=changes, ip=request.client.host if request.client else "")
     return JSONResponse({"ok": True})
 
 
@@ -183,7 +197,8 @@ async def admin_user_activity(request: Request) -> JSONResponse:
         {"$group": {"_id": "$mode", "count": {"$sum": 1}}},
     ]
     mode_counts: dict[str, int] = {}
-    async for doc in chat_col.aggregate(mode_pipeline):
+    cursor = await chat_col.aggregate(mode_pipeline)
+    async for doc in cursor:
         mode_counts[doc["_id"] or "chat"] = doc["count"]
 
     msg_query: dict = {"user_id": user_id}

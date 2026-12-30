@@ -48,21 +48,21 @@ export function SlashAutocomplete({ text, onSelect, visible }: Props) {
   return (
     <div
       ref={listRef}
-      className="absolute bottom-full left-0 right-0 mb-1 bg-surface border border-border rounded-2xl shadow-lg overflow-hidden z-50"
+      className="absolute bottom-full left-0 right-0 mb-1 bg-bg-surface border border-border-subtle rounded-2xl shadow-lg overflow-hidden z-50"
     >
       {suggestions.map((s, i) => (
         <button
           key={s.name}
           className={`w-full text-left px-4 py-2 flex items-center gap-3 text-sm transition-colors ${
             i === selected
-              ? "bg-accent/10 text-accent"
-              : "text-foreground hover:bg-surface-hover"
+              ? "bg-btn-primary/10 text-btn-primary"
+              : "text-text-primary hover:bg-bg"
           }`}
           onMouseEnter={() => setSelected(i)}
           onClick={() => onSelect(s.name)}
         >
           <span className="font-mono font-medium">/{s.name}</span>
-          <span className="text-muted text-xs truncate">{s.description}</span>
+          <span className="text-text-muted text-xs truncate">{s.description}</span>
         </button>
       ))}
     </div>

@@ -38,6 +38,7 @@ def _user_from_doc(doc: dict) -> User:
         password_changed_at=doc.get("password_changed_at"),
         last_login=doc.get("last_login"),
         last_active=doc.get("last_active"),
+        avatar=doc.get("avatar", ""),
         settings=doc.get("settings", {}),
         allowed_workspaces=doc.get("allowed_workspaces", []),
     )

@@ -60,7 +60,21 @@ html, body, #root {
   width: 4px;
 }
 
-/* Smooth page transitions */
+/* Smooth page transitions — GPU-composited where possible */
 button, a, input, select, textarea {
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+/* GPU-accelerated animations */
+.animate-fadeIn,
+[class*="animate-[dotBounce"] {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+/* Smooth scrolling for chat */
+.scroll-smooth-gpu {
+  scroll-behavior: smooth;
+  overflow-anchor: auto;
+  -webkit-overflow-scrolling: touch;
 }

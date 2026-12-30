@@ -23,8 +23,8 @@ def _get_retriever(request: Request):
     return getattr(request.app.state, "memory_retriever", None)
 
 
+@require_auth
 async def memory_status(request: Request) -> JSONResponse:
-    await require_auth(request)
     store = _get_memory_store(request)
     if not store:
         return JSONResponse({"available": False, "reason": "Neo4j not configured"})

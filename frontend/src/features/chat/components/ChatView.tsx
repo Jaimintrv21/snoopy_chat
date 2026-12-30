@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useState, useRef, useEffect, useCallback, type FormEvent, type KeyboardEvent } from "react";
 import { IconSend, IconStop, IconCode, IconChat as IconChatIcon, IconRobot, IconChevronDown } from "@/components/icons";
 import { MessageBubble } from "./MessageBubble";
 import { SlashAutocomplete, useSlashAutocomplete } from "@/features/plugins/components/SlashAutocomplete";
@@ -24,11 +24,19 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
   const [streaming, setStreaming] = useState(false);
   const [currentChatId, setCurrentChatId] = useState(chatId || "");
   const [modeOpen, setModeOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [availableModels, setAvailableModels] = useState<{ name: string; category: string }[]>([]);
+  const [selectedModel, setSelectedModel] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const streamingRef = useRef(false);
+  const chatIdRef = useRef(currentChatId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const modelDropdownRef = useRef<HTMLDivElement>(null);
   const { showAutocomplete, handleInputChange } = useSlashAutocomplete();
+
+  useEffect(() => { chatIdRef.current = currentChatId; }, [currentChatId]);
 
   const modes = [
     { key: "chat" as const, label: "Chat", icon: <IconChatIcon size={14} />, desc: "General conversation with your local AI" },
@@ -41,9 +49,31 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setModeOpen(false);
+      if (modelDropdownRef.current && !modelDropdownRef.current.contains(e.target as Node)) setModelOpen(false);
     }
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
+  }, []);
+
+  useEffect(() => {
+    async function fetchModels() {
+      try {
+        const res = await fetch("/api/models/status", { credentials: "same-origin" });
+        if (res.ok) {
+          const data = await res.json();
+          const models: { name: string; category: string }[] = [];
+          for (const name of (data.models?.chat?.available || [])) models.push({ name, category: "chat" });
+          for (const b of (data.models?.chat?.busy || [])) models.push({ name: b.name, category: "chat" });
+          for (const name of (data.models?.coding?.available || [])) models.push({ name, category: "coding" });
+          for (const b of (data.models?.coding?.busy || [])) models.push({ name: b.name, category: "coding" });
+          const unique = models.filter((m, i, arr) => arr.findIndex(x => x.name === m.name) === i);
+          setAvailableModels(unique);
+        }
+      } catch {}
+    }
+    fetchModels();
+    const interval = setInterval(fetchModels, 15000);
+    return () => clearInterval(interval);
   }, []);
 
   function autoResize() {
@@ -62,9 +92,13 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
     }
   }, [chatId]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  const scrollToBottom = useCallback(() => {
+    requestAnimationFrame(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    });
+  }, []);
+
+  useEffect(scrollToBottom, [messages, scrollToBottom]);
 
   async function loadMessages(id: string) {
     try {
@@ -84,14 +118,37 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();
-    if (!input.trim() || streaming) return;
+    if (!input.trim() || streamingRef.current) return;
 
     const userMsg: Message = { id: crypto.randomUUID(), role: "user", content: input };
     setMessages((prev) => [...prev, userMsg]);
     const sentInput = input;
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
 
-    let cid = currentChatId;
+    let skillContext = "";
+    let actualContent = sentInput;
+
+    if (sentInput.startsWith("/") && sentInput.includes(" ")) {
+      try {
+        const cmdRes = await fetch("/api/skills/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: sentInput }),
+          credentials: "same-origin",
+        });
+        if (cmdRes.ok) {
+          const cmdData = await cmdRes.json();
+          skillContext = cmdData.system_prompt || "";
+          const spaceIdx = sentInput.indexOf(" ");
+          actualContent = sentInput.slice(spaceIdx + 1).trim();
+        }
+      } catch {}
+    }
+
+    let cid = chatIdRef.current;
     if (!cid) {
       try {
         const res = await fetch("/api/chats", {
@@ -103,6 +160,7 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
         const data = await res.json();
         cid = data.id;
         setCurrentChatId(cid);
+        chatIdRef.current = cid;
         onChatCreated?.(cid);
       } catch {
         setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "assistant", content: "Failed to create chat. Is the backend running?" }]);
@@ -112,6 +170,7 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
 
     const assistantMsg: Message = { id: crypto.randomUUID(), role: "assistant", content: "", streaming: true };
     setMessages((prev) => [...prev, assistantMsg]);
+    streamingRef.current = true;
     setStreaming(true);
 
     const abort = new AbortController();
@@ -121,7 +180,13 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
       const res = await fetch("/api/chat/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: cid, content: sentInput, mode }),
+        body: JSON.stringify({
+          chat_id: cid,
+          content: actualContent,
+          mode,
+          ...(selectedModel ? { model: selectedModel } : {}),
+          ...(skillContext ? { skill_context: skillContext } : {}),
+        }),
         credentials: "same-origin",
         signal: abort.signal,
       });
@@ -131,7 +196,6 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
         setMessages((prev) =>
           prev.map((m) => m.id === assistantMsg.id ? { ...m, content: err.error, streaming: false } : m)
         );
-        setStreaming(false);
         return;
       }
 
@@ -140,39 +204,52 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
       let buffer = "";
 
       if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
 
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            try {
-              const data = JSON.parse(line.slice(6));
-              if (data.text) {
-                setMessages((prev) =>
-                  prev.map((m) => m.id === assistantMsg.id ? { ...m, content: m.content + data.text } : m)
-                );
-              }
-              if (data.done) {
-                setMessages((prev) =>
-                  prev.map((m) => m.id === assistantMsg.id ? { ...m, streaming: false, usage: data.usage } : m)
-                );
-              }
-            } catch {}
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              try {
+                const data = JSON.parse(line.slice(6));
+                if (data.text) {
+                  setMessages((prev) =>
+                    prev.map((m) => m.id === assistantMsg.id ? { ...m, content: m.content + data.text } : m)
+                  );
+                }
+                if (data.done) {
+                  setMessages((prev) =>
+                    prev.map((m) => m.id === assistantMsg.id ? { ...m, streaming: false, usage: data.usage } : m)
+                  );
+                }
+              } catch {}
+            }
           }
+        } finally {
+          reader.releaseLock();
         }
       }
+
+      setMessages((prev) =>
+        prev.map((m) => m.id === assistantMsg.id && m.streaming ? { ...m, streaming: false } : m)
+      );
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
         setMessages((prev) =>
           prev.map((m) => m.id === assistantMsg.id ? { ...m, content: m.content || "Connection error", streaming: false } : m)
         );
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => m.id === assistantMsg.id ? { ...m, streaming: false } : m)
+        );
       }
     } finally {
+      streamingRef.current = false;
       setStreaming(false);
       abortRef.current = null;
     }
@@ -180,13 +257,105 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
 
   function handleStop() {
     abortRef.current?.abort();
+    streamingRef.current = false;
     setStreaming(false);
+    setMessages((prev) =>
+      prev.map((m) => m.streaming ? { ...m, streaming: false } : m)
+    );
+  }
+
+  async function handleRetry(assistantMsgId: string) {
+    if (streamingRef.current) return;
+    const idx = messages.findIndex((m) => m.id === assistantMsgId);
+    if (idx < 1) return;
+    const userMsg = messages[idx - 1] as Message | undefined;
+    if (!userMsg || userMsg.role !== "user") return;
+    const retryContent = userMsg.content;
+
+    setMessages((prev) =>
+      prev.map((m) => m.id === assistantMsgId ? { ...m, content: "", streaming: true } : m)
+    );
+    streamingRef.current = true;
+    setStreaming(true);
+
+    const abort = new AbortController();
+    abortRef.current = abort;
+
+    try {
+      const res = await fetch("/api/chat/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatIdRef.current, content: retryContent, mode }),
+        credentials: "same-origin",
+        signal: abort.signal,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Request failed" }));
+        setMessages((prev) =>
+          prev.map((m) => m.id === assistantMsgId ? { ...m, content: err.error, streaming: false } : m)
+        );
+        return;
+      }
+
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      if (reader) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              try {
+                const data = JSON.parse(line.slice(6));
+                if (data.text) {
+                  setMessages((prev) =>
+                    prev.map((m) => m.id === assistantMsgId ? { ...m, content: m.content + data.text } : m)
+                  );
+                }
+                if (data.done) {
+                  setMessages((prev) =>
+                    prev.map((m) => m.id === assistantMsgId ? { ...m, streaming: false, usage: data.usage } : m)
+                  );
+                }
+              } catch {}
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+
+      setMessages((prev) =>
+        prev.map((m) => m.id === assistantMsgId && m.streaming ? { ...m, streaming: false } : m)
+      );
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setMessages((prev) =>
+          prev.map((m) => m.id === assistantMsgId ? { ...m, content: m.content || "Connection error", streaming: false } : m)
+        );
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => m.id === assistantMsgId ? { ...m, streaming: false } : m)
+        );
+      }
+    } finally {
+      streamingRef.current = false;
+      setStreaming(false);
+      abortRef.current = null;
+    }
   }
 
   return (
     <div className="flex flex-col h-full">
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-6">
+      <div className="flex-1 overflow-y-auto px-4 py-6 scroll-smooth-gpu">
         {messages.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center">
             <div className="mb-4 opacity-50">
@@ -206,7 +375,9 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
 
         <div className="max-w-3xl mx-auto space-y-4">
           {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} />
+            <div key={msg.id} className="animate-slideUp">
+              <MessageBubble message={msg} onRetry={msg.role === "assistant" ? () => handleRetry(msg.id) : undefined} />
+            </div>
           ))}
           <div ref={messagesEndRef} />
         </div>
@@ -265,6 +436,46 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
                 </div>
               )}
             </div>
+
+            {/* Model selector */}
+            {availableModels.length > 0 && (
+              <div ref={modelDropdownRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setModelOpen(!modelOpen)}
+                  className="flex items-center gap-1 h-9 px-2.5 rounded-pill text-[11px] font-mono text-text-muted hover:text-text-primary transition-colors truncate max-w-[140px]"
+                  title={selectedModel || "Auto"}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-status-success-fill shrink-0" />
+                  <span className="truncate">{selectedModel || "Auto"}</span>
+                  <IconChevronDown size={10} className={`shrink-0 transition-transform duration-200 ${modelOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {modelOpen && (
+                  <div className="absolute bottom-full left-0 mb-2 w-56 bg-bg-surface border border-border-subtle rounded-xl shadow-lg overflow-hidden animate-fadeIn z-50 max-h-60 overflow-y-auto scrollbar-thin">
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedModel(""); setModelOpen(false); }}
+                      className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors ${!selectedModel ? "bg-btn-primary/10 text-btn-primary" : "text-text-muted hover:bg-bg"}`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-status-success-fill" />
+                      Auto
+                    </button>
+                    {availableModels.map(m => (
+                      <button
+                        key={m.name}
+                        type="button"
+                        onClick={() => { setSelectedModel(m.name); setModelOpen(false); }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${selectedModel === m.name ? "bg-btn-primary/10 text-btn-primary" : "text-text-primary hover:bg-bg"}`}
+                      >
+                        <span className="truncate font-mono">{m.name}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-pill shrink-0 ${m.category === "coding" ? "bg-blue-500/15 text-blue-400" : "bg-btn-primary/15 text-btn-primary"}`}>{m.category}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex-1 relative min-w-0">
               <SlashAutocomplete

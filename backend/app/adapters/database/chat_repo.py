@@ -12,6 +12,22 @@ from .mongodb import MongoDB
 log = logging.getLogger(__name__)
 
 
+def _serialize(doc: dict | None) -> dict | None:
+    if doc is None:
+        return None
+    out = {}
+    for k, v in doc.items():
+        if k == "_id":
+            out["id"] = str(v)
+        elif isinstance(v, datetime):
+            out[k] = v.isoformat()
+        elif isinstance(v, ObjectId):
+            out[k] = str(v)
+        else:
+            out[k] = v
+    return out
+
+
 class MongoChatRepository(ChatRepository):
     def __init__(self, db: MongoDB):
         self._db = db
@@ -39,8 +55,8 @@ class MongoChatRepository(ChatRepository):
             "message_count": 0,
         }
         result = await self._chats.insert_one(doc)
-        doc["id"] = str(result.inserted_id)
-        return doc
+        doc["_id"] = result.inserted_id
+        return _serialize(doc)
 
     async def get_chat(self, chat_id: str, user_id: str) -> Optional[dict]:
         try:
@@ -50,9 +66,7 @@ class MongoChatRepository(ChatRepository):
             })
         except Exception:
             return None
-        if doc:
-            doc["id"] = str(doc.pop("_id"))
-        return doc
+        return _serialize(doc)
 
     async def list_chats(self, user_id: str, project_id: str = "",
                          skip: int = 0, limit: int = 50) -> list[dict]:
@@ -64,8 +78,7 @@ class MongoChatRepository(ChatRepository):
                   .skip(skip).limit(limit))
         chats = []
         async for doc in cursor:
-            doc["id"] = str(doc.pop("_id"))
-            chats.append(doc)
+            chats.append(_serialize(doc))
         return chats
 
     async def update_chat(self, chat_id: str, user_id: str, **fields) -> bool:
@@ -106,13 +119,13 @@ class MongoChatRepository(ChatRepository):
             "created_at": now,
         }
         result = await self._messages.insert_one(doc)
-        doc["id"] = str(result.inserted_id)
+        doc["_id"] = result.inserted_id
 
         await self._chats.update_one(
             {"_id": ObjectId(chat_id)},
             {"$set": {"updated_at": now}, "$inc": {"message_count": 1}}
         )
-        return doc
+        return _serialize(doc)
 
     async def get_messages(self, chat_id: str, user_id: str,
                            skip: int = 0, limit: int = 100) -> list[dict]:
@@ -124,8 +137,7 @@ class MongoChatRepository(ChatRepository):
                   .skip(skip).limit(limit))
         msgs = []
         async for doc in cursor:
-            doc["id"] = str(doc.pop("_id"))
-            msgs.append(doc)
+            msgs.append(_serialize(doc))
         return msgs
 
     async def update_message(self, chat_id: str, message_id: str,

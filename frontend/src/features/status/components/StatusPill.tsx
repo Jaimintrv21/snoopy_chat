@@ -50,7 +50,7 @@ export function StatusPill() {
   const totalBusy = (status?.chat.busy.length ?? 0) + (status?.coding.busy.length ?? 0);
 
   return (
-    <div className="fixed right-3 top-1/2 -translate-y-1/2 z-40 max-sm:right-2 max-sm:top-auto max-sm:bottom-20 max-sm:translate-y-0">
+    <div className="fixed right-3 top-3 z-40 max-sm:right-2 max-sm:top-2">
       <div
         className={`bg-bg-surface border border-border-subtle shadow-lg transition-all duration-300 ease-bell ${
           expanded

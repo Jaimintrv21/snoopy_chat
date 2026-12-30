@@ -195,7 +195,8 @@ class MongoActivityLog(ActivityLog):
             {"$sort": {"count": -1}},
         ]
         results = []
-        async for doc in self._db.db.activity_events.aggregate(pipeline):
+        cursor = await self._db.db.activity_events.aggregate(pipeline)
+        async for doc in cursor:
             results.append({
                 "model": doc["_id"] or "unknown",
                 "requests": doc["count"],
@@ -231,7 +232,8 @@ class MongoActivityLog(ActivityLog):
             {"$sort": {"date": 1}},
         ]
         results = []
-        async for doc in self._db.db.activity_events.aggregate(pipeline):
+        cursor = await self._db.db.activity_events.aggregate(pipeline)
+        async for doc in cursor:
             results.append(doc)
         return results
 

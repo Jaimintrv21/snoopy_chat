@@ -90,7 +90,8 @@ async def analytics_tokens(request: Request) -> JSONResponse:
     ]
 
     results = []
-    async for doc in db.db.activity_events.aggregate(pipeline):
+    cursor = await db.db.activity_events.aggregate(pipeline)
+    async for doc in cursor:
         results.append({
             "group": str(doc["_id"] or "unknown"),
             "prompt_tokens": doc["prompt_tokens"],
@@ -129,7 +130,8 @@ async def analytics_response_times(request: Request) -> JSONResponse:
     ]
 
     results = []
-    async for doc in db.db.activity_events.aggregate(pipeline):
+    cursor = await db.db.activity_events.aggregate(pipeline)
+    async for doc in cursor:
         results.append({
             "model": doc["_id"] or "unknown",
             "avg_ms": round(doc["avg_ms"], 1),
@@ -169,7 +171,8 @@ async def analytics_user_flow(request: Request) -> JSONResponse:
     ]
 
     flows = []
-    async for doc in db.db.activity_events.aggregate(pipeline):
+    cursor = await db.db.activity_events.aggregate(pipeline)
+    async for doc in cursor:
         flows.append({
             "mode": doc["_id"]["mode"],
             "model": doc["_id"]["model"],

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Fragment } from "react";
 import { api } from "../../../lib/api";
 import { IconClose, IconRefresh, IconPlus } from "../../../components/icons";
 
@@ -407,6 +407,10 @@ function UsersTab({ timeRange: _timeRange }: { timeRange: string }) {
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState(-1);
   const [skip, setSkip] = useState(0);
+  const [expandedUser, setExpandedUser] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState("");
   const limit = 20;
 
   useEffect(() => { loadUsers(); }, [search, sortBy, sortDir, skip]);
@@ -421,30 +425,157 @@ function UsersTab({ timeRange: _timeRange }: { timeRange: string }) {
 
   function handleSort(col: string) { if (sortBy === col) setSortDir((d) => d * -1); else { setSortBy(col); setSortDir(-1); } }
 
+  function flash(msg: string) { setActionMsg(msg); setTimeout(() => setActionMsg(""), 2500); }
+
+  async function handleRoleChange(userId: string, role: string) {
+    try {
+      await api(`/api/admin/users/${userId}`, { method: "PUT", body: JSON.stringify({ role }) });
+      flash("Role updated"); loadUsers();
+    } catch { flash("Failed to update role"); }
+  }
+
+  async function handleStatusChange(userId: string, status: string) {
+    try {
+      await api(`/api/admin/users/${userId}`, { method: "PUT", body: JSON.stringify({ status }) });
+      flash("Status updated"); loadUsers();
+    } catch { flash("Failed to update status"); }
+  }
+
+  async function handleResetPassword(userId: string) {
+    if (newPassword.length < 6) { flash("Password must be 6+ characters"); return; }
+    try {
+      await api(`/api/admin/users/${userId}/reset-password`, { method: "POST", body: JSON.stringify({ password: newPassword }) });
+      setNewPassword(""); flash("Password reset");
+    } catch { flash("Failed to reset password"); }
+  }
+
+  async function handleDelete(userId: string) {
+    try {
+      await api(`/api/admin/users/${userId}`, { method: "DELETE", body: JSON.stringify({ confirm: userId }) });
+      setConfirmDelete(null); setExpandedUser(null); flash("User deleted"); loadUsers();
+    } catch { flash("Failed to delete user"); }
+  }
+
+  const statusColors: Record<string, string> = {
+    active: "bg-green-500/20 text-green-400",
+    paused: "bg-amber-500/20 text-amber-400",
+    suspended: "bg-amber-500/20 text-amber-400",
+    blocked: "bg-red-500/20 text-red-400",
+  };
+
   return (
     <div className="space-y-4">
+      {actionMsg && <div className="px-4 py-2 rounded-pill bg-btn-primary/15 text-btn-primary text-sm text-center animate-fadeIn">{actionMsg}</div>}
+
       <input value={search} onChange={(e) => { setSearch(e.target.value); setSkip(0); }} placeholder="Search users..."
         className="w-full max-w-sm px-4 py-2 rounded-pill bg-bg border border-border-subtle text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:border-btn-primary" />
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead><tr className="border-b border-border-subtle">
-            {[{ key: "username", label: "Username" },{ key: "role", label: "Role" },{ key: "status", label: "Status" },{ key: "created_at", label: "Created" },{ key: "last_active", label: "Last Active" }].map((col) => (
-              <th key={col.key} onClick={() => handleSort(col.key)} className="text-left px-3 py-2 text-text-muted font-medium cursor-pointer hover:text-text-primary">
-                {col.label}{sortBy === col.key && (sortDir === 1 ? " ↑" : " ↓")}
+            {[{ key: "username", label: "Username" },{ key: "role", label: "Role" },{ key: "status", label: "Status" },{ key: "created_at", label: "Created" },{ key: "last_login", label: "Last Login" },{ key: "actions", label: "" }].map((col) => (
+              <th key={col.key} onClick={() => col.key !== "actions" && handleSort(col.key)} className={`text-left px-3 py-2 text-text-muted font-medium ${col.key !== "actions" ? "cursor-pointer hover:text-text-primary" : ""}`}>
+                {col.label}{sortBy === col.key && (sortDir === 1 ? " \u2191" : " \u2193")}
               </th>
             ))}
           </tr></thead>
           <tbody>
-            {users.map((u) => (
-              <tr key={String(u.id)} className="border-b border-border-subtle/50 hover:bg-bg-surface/50 transition-colors">
-                <td className="px-3 py-2 text-text-primary">{String(u.username)}</td>
-                <td className="px-3 py-2"><span className={`text-xs px-2 py-0.5 rounded-pill ${u.role === "admin" ? "bg-btn-primary/15 text-btn-primary" : "bg-bg-surface text-text-muted"}`}>{String(u.role)}</span></td>
-                <td className="px-3 py-2"><span className={`text-xs px-2 py-0.5 rounded-pill ${u.status === "active" ? "bg-green-500/20 text-green-400" : u.status === "suspended" ? "bg-amber-500/20 text-amber-400" : "bg-bg-surface text-text-muted"}`}>{String(u.status || "active")}</span></td>
-                <td className="px-3 py-2 text-text-muted text-xs">{formatDate(u.created_at)}</td>
-                <td className="px-3 py-2 text-text-muted text-xs">{formatDate(u.last_active)}</td>
-              </tr>
-            ))}
+            {users.map((u) => {
+              const uid = String(u.id);
+              const isExpanded = expandedUser === uid;
+              const userStatus = String(u.status || "active");
+              const userRole = String(u.role || "user");
+              return (
+                <Fragment key={uid}>
+                  <tr className={`border-b border-border-subtle/50 transition-colors ${isExpanded ? "bg-bg-surface/50" : "hover:bg-bg-surface/30"}`}>
+                    <td className="px-3 py-2.5 text-text-primary font-medium">{String(u.username)}</td>
+                    <td className="px-3 py-2.5">
+                      <select
+                        value={userRole}
+                        onChange={(e) => handleRoleChange(uid, e.target.value)}
+                        className="text-xs px-2 py-1 rounded-pill bg-transparent border border-border-subtle text-text-primary focus:outline-none focus:border-btn-primary cursor-pointer"
+                      >
+                        <option value="user">User</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <select
+                        value={userStatus}
+                        onChange={(e) => handleStatusChange(uid, e.target.value)}
+                        className={`text-xs px-2 py-1 rounded-pill border-0 font-medium focus:outline-none cursor-pointer ${statusColors[userStatus] || "bg-bg-surface text-text-muted"}`}
+                      >
+                        <option value="active">Active</option>
+                        <option value="suspended">Paused</option>
+                        <option value="blocked">Blocked</option>
+                      </select>
+                    </td>
+                    <td className="px-3 py-2.5 text-text-muted text-xs">{formatDate(u.created_at)}</td>
+                    <td className="px-3 py-2.5 text-text-muted text-xs">{formatDate(u.last_login)}</td>
+                    <td className="px-3 py-2.5">
+                      <button
+                        onClick={() => { setExpandedUser(isExpanded ? null : uid); setNewPassword(""); setConfirmDelete(null); }}
+                        className="text-xs px-3 py-1 rounded-pill bg-bg-surface text-text-muted hover:text-text-primary transition-colors"
+                      >
+                        {isExpanded ? "Close" : "Manage"}
+                      </button>
+                    </td>
+                  </tr>
+                  {isExpanded && (
+                    <tr className="border-b border-border-subtle/50 bg-bg-surface/30">
+                      <td colSpan={6} className="px-4 py-3">
+                        <div className="flex flex-wrap items-end gap-4">
+                          {/* Password reset */}
+                          <div className="flex items-end gap-2">
+                            <div>
+                              <label className="text-[11px] text-text-muted block mb-1">New Password</label>
+                              <input
+                                type="password"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                                placeholder="Min 6 characters"
+                                className="px-3 py-1.5 rounded-pill bg-bg border border-border-subtle text-xs text-text-primary placeholder:text-text-muted w-44 focus:outline-none focus:border-btn-primary"
+                              />
+                            </div>
+                            <button
+                              onClick={() => handleResetPassword(uid)}
+                              disabled={newPassword.length < 6}
+                              className="px-3 py-1.5 text-xs rounded-pill bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover disabled:opacity-40 transition-colors"
+                            >
+                              Reset Password
+                            </button>
+                          </div>
+
+                          {/* Token usage */}
+                          <div className="text-xs text-text-muted">
+                            <span className="block text-[11px] mb-1">Messages</span>
+                            <span className="text-text-primary font-mono">{u.message_count != null ? String(u.message_count) : "\u2014"}</span>
+                          </div>
+
+                          {/* Delete */}
+                          <div className="ml-auto">
+                            {confirmDelete === uid ? (
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs text-status-danger-text">Delete permanently?</span>
+                                <button onClick={() => handleDelete(uid)} className="px-3 py-1.5 text-xs rounded-pill bg-status-danger-fill text-white hover:opacity-90 transition-colors">Yes, Delete</button>
+                                <button onClick={() => setConfirmDelete(null)} className="px-3 py-1.5 text-xs rounded-pill text-text-muted hover:text-text-primary transition-colors">Cancel</button>
+                              </div>
+                            ) : (
+                              <button
+                                onClick={() => setConfirmDelete(uid)}
+                                className="px-3 py-1.5 text-xs rounded-pill bg-status-danger-fill/10 text-status-danger-text hover:bg-status-danger-fill/20 transition-colors"
+                              >
+                                Delete User
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

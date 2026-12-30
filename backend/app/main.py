@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.responses import JSONResponse
 from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 
@@ -110,7 +111,7 @@ def create_app() -> Starlette:
         paths_file = config.root_dir / "runtime" / "paths.json"
         llama_server_path = ""
         if paths_file.exists():
-            paths = json.loads(paths_file.read_text(encoding="utf-8"))
+            paths = json.loads(paths_file.read_text(encoding="utf-8-sig"))
             llama_server_path = paths.get("llama_server", "")
 
         if llama_server_path:
@@ -204,6 +205,16 @@ def create_app() -> Starlette:
         routes=all_routes,
         lifespan=lifespan,
     )
+
+    from .api.middleware.auth import AuthenticationError, AuthorizationError
+
+    @app.exception_handler(AuthenticationError)
+    async def auth_error_handler(request, exc):
+        return JSONResponse({"error": "Not authenticated"}, status_code=401)
+
+    @app.exception_handler(AuthorizationError)
+    async def authz_error_handler(request, exc):
+        return JSONResponse({"error": "Admin access required"}, status_code=403)
 
     app.add_middleware(CSPMiddleware)
     app.add_middleware(CsrfMiddleware)

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useAuthStore } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { IconUser, IconSettings, IconDownload, IconUpload } from "@/components/icons";
+import { Avatar } from "@/components/ui/Avatar";
+import { IconUser, IconSettings, IconDownload, IconUpload, IconCamera } from "@/components/icons";
 
 const SNOOPY_AVATARS = [
   "/images/stickers/sticker-01-mascot-walkie.png",
@@ -22,6 +23,39 @@ export function ProfilePage() {
   const [newPassword, setNewPassword] = useState("");
   const [saved, setSaved] = useState(false);
   const [selectedAvatar, setSelectedAvatar] = useState(user?.settings?.avatar ? String(user.settings.avatar) : "");
+  const [uploading, setUploading] = useState(false);
+  const [avatarKey, setAvatarKey] = useState(0);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("avatar", file);
+      const res = await fetch("/api/auth/avatar", {
+        method: "POST",
+        body: formData,
+        credentials: "same-origin",
+      });
+      if (res.ok) {
+        setSelectedAvatar("");
+        setAvatarKey((k) => k + 1);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+      }
+    } catch {}
+    setUploading(false);
+    if (avatarInputRef.current) avatarInputRef.current.value = "";
+  }
+
+  async function handleAvatarDelete() {
+    try {
+      await fetch("/api/auth/avatar", { method: "DELETE", credentials: "same-origin" });
+      setAvatarKey((k) => k + 1);
+    } catch {}
+  }
 
   async function handleProfileSave() {
     try {
@@ -95,13 +129,21 @@ export function ProfilePage() {
       <div className="max-w-xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-4 mb-8">
-          {selectedAvatar ? (
-            <img src={selectedAvatar} alt="" className="w-16 h-16 rounded-pill object-cover" />
-          ) : (
-            <div className="w-16 h-16 rounded-pill bg-btn-primary/20 flex items-center justify-center">
-              <IconUser size={28} className="text-btn-primary" />
-            </div>
-          )}
+          <div className="relative group">
+            <Avatar
+              key={avatarKey}
+              userId={user?.id}
+              username={user?.username || ""}
+              avatarUrl={selectedAvatar || undefined}
+              size={64}
+            />
+            <button
+              onClick={() => avatarInputRef.current?.click()}
+              className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+            >
+              <IconCamera size={20} className="text-white" />
+            </button>
+          </div>
           <div>
             <h1 className="text-2xl font-heading font-bold text-text-primary">
               {user?.display_name || user?.username}
@@ -145,19 +187,52 @@ export function ProfilePage() {
             {/* Avatar picker */}
             <div>
               <p className="text-sm font-medium text-text-primary mb-2">Profile Picture</p>
-              <div className="flex flex-wrap gap-3">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                onChange={handleAvatarUpload}
+                className="hidden"
+              />
+              <div className="flex flex-wrap gap-3 items-center">
+                {/* Custom upload button */}
+                <button
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={uploading}
+                  className="w-14 h-14 rounded-full border-2 border-dashed border-border-subtle hover:border-btn-primary flex items-center justify-center transition-all text-text-muted hover:text-btn-primary"
+                  title="Upload custom photo"
+                >
+                  {uploading ? (
+                    <span className="w-4 h-4 border-2 border-btn-primary/40 border-t-btn-primary rounded-full animate-spin" />
+                  ) : (
+                    <IconCamera size={18} />
+                  )}
+                </button>
+
+                {/* Default illustrations */}
                 {SNOOPY_AVATARS.map((src) => (
                   <button
                     key={src}
                     onClick={() => setSelectedAvatar(selectedAvatar === src ? "" : src)}
-                    className={`w-14 h-14 rounded-pill overflow-hidden border-2 transition-all duration-200 ${
+                    className={`w-14 h-14 rounded-full overflow-hidden border-2 transition-all duration-200 ${
                       selectedAvatar === src ? "border-btn-primary scale-110" : "border-transparent hover:border-border-subtle"
                     }`}
                   >
                     <img src={src} alt="" className="w-full h-full object-cover" />
                   </button>
                 ))}
+
+                {/* Reset to default */}
+                {selectedAvatar && (
+                  <button
+                    onClick={() => { setSelectedAvatar(""); handleAvatarDelete(); }}
+                    className="text-xs text-text-muted hover:text-status-danger-text transition-colors px-2"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
+              <p className="text-xs text-text-muted mt-2">JPG, PNG, GIF, or WebP — max 2 MB</p>
             </div>
 
             <Input label="Display Name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Your display name" />

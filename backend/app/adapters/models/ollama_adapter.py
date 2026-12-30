@@ -97,9 +97,10 @@ class OllamaAdapter(LLMProvider):
                             yield StreamChunk(tool_call=tc)
 
         except httpx.HTTPStatusError as e:
-            log.error("Ollama HTTP error: %s", e,
+            body = e.response.text[:200] if e.response else ""
+            log.error("Ollama HTTP error: %s — %s", e, body,
                      extra={"component": "model", "event": "ollama_error", "model": model})
-            yield StreamChunk(text=f"\n[Model error: {e.response.status_code}]", done=True)
+            yield StreamChunk(text=f"\n[Model error: {e.response.status_code}] {body}", done=True)
         except Exception as e:
             log.error("Ollama stream error: %s", e, exc_info=True,
                      extra={"component": "model", "event": "ollama_error", "model": model})

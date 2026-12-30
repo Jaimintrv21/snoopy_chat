@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { IconCopy, IconThumbUp, IconThumbDown, IconRefresh, IconCheck } from "@/components/icons";
 import { MarkdownContent } from "./MarkdownContent";
+import { Avatar } from "@/components/ui/Avatar";
 
 interface Message {
   id: string;
@@ -11,7 +12,9 @@ interface Message {
   streaming?: boolean;
 }
 
-export function MessageBubble({ message }: { message: Message }) {
+const SNOOPY_SVG = `<svg width="24" height="24" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg"><g stroke="var(--text-muted)" stroke-width="4" stroke-linecap="round"><path d="M74 118 C62 118 54 108 58 96 C62 84 78 82 92 84 C98 62 122 52 146 58 C170 64 182 88 176 114 C172 132 158 144 142 148 L146 184 L104 184 L108 146 C92 142 82 130 74 118 Z" fill="var(--bg-surface)"/></g></svg>`;
+
+export function MessageBubble({ message, onRetry }: { message: Message; onRetry?: () => void }) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [rating, setRating] = useState<"" | "like" | "dislike">("");
@@ -27,58 +30,75 @@ export function MessageBubble({ message }: { message: Message }) {
     setRating(newRating);
   }
 
-  return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-      <div
-        className={`max-w-[85%] ${
-          isUser
-            ? "bg-btn-primary text-text-on-pastel rounded-[20px_20px_6px_20px] px-4 py-2.5"
-            : "bg-bg-surface border border-border-subtle rounded-[20px_20px_20px_6px] px-4 py-3"
-        }`}
-      >
-        {isUser ? (
-          <div className="text-[15px] leading-relaxed font-chat whitespace-pre-wrap break-words">
-            {message.content}
-          </div>
-        ) : (
-          <div className="font-chat">
-            <MarkdownContent content={message.content} />
-            {message.streaming && (
-              <span className="inline-block w-1.5 h-4 bg-btn-primary ml-0.5 animate-pulse rounded-pill" />
-            )}
-          </div>
-        )}
+  if (isUser) {
+    const isSlashCommand = message.content.startsWith("/") && message.content.includes(" ");
+    const skillName = isSlashCommand ? message.content.slice(1, message.content.indexOf(" ")) : "";
+    const displayContent = isSlashCommand ? message.content.slice(message.content.indexOf(" ") + 1) : message.content;
 
-        {!isUser && message.content && !message.streaming && (
-          <div className="flex items-center gap-0.5 mt-2 pt-1.5 border-t border-border-subtle/50">
-            <button
-              onClick={handleCopy}
-              className="p-1.5 rounded-pill text-text-muted hover:text-text-primary hover:bg-bg transition-colors"
-              title="Copy"
-            >
+    return (
+      <div className="flex justify-end gap-2">
+        <div className="max-w-[80%]">
+          {isSlashCommand && (
+            <div className="flex justify-end mb-1">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-pill bg-btn-primary/20 text-btn-primary">
+                /{skillName}
+              </span>
+            </div>
+          )}
+          <div className="bg-btn-primary text-text-on-pastel rounded-[20px_20px_6px_20px] px-4 py-2.5">
+            <div className="text-[15px] leading-relaxed font-chat whitespace-pre-wrap break-words">
+              {displayContent}
+            </div>
+          </div>
+        </div>
+        <Avatar size={28} className="mt-1" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex justify-start gap-2">
+      <div
+        className="w-7 h-7 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center shrink-0 mt-1"
+        dangerouslySetInnerHTML={{ __html: SNOOPY_SVG }}
+      />
+      <div className="flex-1 min-w-0">
+        <div className="text-text-primary font-chat">
+          {message.streaming && !message.content && <ThinkingDots />}
+          {message.content && <MarkdownContent content={message.content} />}
+          {message.streaming && message.content && (
+            <span className="inline-flex gap-[3px] ml-1.5 align-middle">
+              <span className="w-1 h-1 rounded-full bg-text-muted animate-[dotBounce_1.2s_ease-in-out_infinite]" />
+              <span className="w-1 h-1 rounded-full bg-text-muted animate-[dotBounce_1.2s_ease-in-out_0.2s_infinite]" />
+              <span className="w-1 h-1 rounded-full bg-text-muted animate-[dotBounce_1.2s_ease-in-out_0.4s_infinite]" />
+            </span>
+          )}
+        </div>
+
+        {message.content && !message.streaming && (
+          <div className="flex items-center gap-0.5 mt-2">
+            <ActionButton onClick={handleCopy} title="Copy">
               {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-            </button>
-            <button className="p-1.5 rounded-pill text-text-muted hover:text-text-primary hover:bg-bg transition-colors" title="Retry">
+            </ActionButton>
+            <ActionButton onClick={onRetry} title="Retry">
               <IconRefresh size={14} />
-            </button>
-            <button
+            </ActionButton>
+            <ActionButton
               onClick={() => handleRate("like")}
-              className={`p-1.5 rounded-pill transition-colors ${
-                rating === "like" ? "text-status-success-text bg-status-success-fill/20" : "text-text-muted hover:text-status-success-text hover:bg-bg"
-              }`}
               title="Like"
+              active={rating === "like"}
+              activeClass="text-status-success-text bg-status-success-fill/20"
             >
               <IconThumbUp size={14} />
-            </button>
-            <button
+            </ActionButton>
+            <ActionButton
               onClick={() => handleRate("dislike")}
-              className={`p-1.5 rounded-pill transition-colors ${
-                rating === "dislike" ? "text-status-danger-text bg-status-danger-fill/20" : "text-text-muted hover:text-status-danger-text hover:bg-bg"
-              }`}
               title="Dislike"
+              active={rating === "dislike"}
+              activeClass="text-status-danger-text bg-status-danger-fill/20"
             >
               <IconThumbDown size={14} />
-            </button>
+            </ActionButton>
 
             {message.model && (
               <span className="ml-auto text-[11px] text-text-muted font-mono">{message.model}</span>
@@ -93,6 +113,36 @@ export function MessageBubble({ message }: { message: Message }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ActionButton({ onClick, title, children, active, activeClass }: {
+  onClick?: () => void;
+  title: string;
+  children: React.ReactNode;
+  active?: boolean;
+  activeClass?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`p-1.5 rounded-pill transition-colors ${
+        active && activeClass ? activeClass : "text-text-muted hover:text-text-primary hover:bg-bg-surface"
+      }`}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ThinkingDots() {
+  return (
+    <div className="flex items-center gap-1.5 py-2">
+      <span className="w-2 h-2 rounded-full bg-btn-primary/60 animate-[dotBounce_1.2s_ease-in-out_infinite]" />
+      <span className="w-2 h-2 rounded-full bg-btn-primary/60 animate-[dotBounce_1.2s_ease-in-out_0.2s_infinite]" />
+      <span className="w-2 h-2 rounded-full bg-btn-primary/60 animate-[dotBounce_1.2s_ease-in-out_0.4s_infinite]" />
     </div>
   );
 }

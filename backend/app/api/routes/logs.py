@@ -154,7 +154,8 @@ async def log_errors_grouped(request: Request) -> JSONResponse:
     ]
 
     groups = []
-    async for doc in col.aggregate(pipeline):
+    cursor = await col.aggregate(pipeline)
+    async for doc in cursor:
         groups.append({
             "component": doc["_id"]["component"],
             "event": doc["_id"]["event"],

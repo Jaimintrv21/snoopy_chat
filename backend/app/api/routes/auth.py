@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, FileResponse
 from starlette.routing import Route
 
 from ..middleware.auth import require_auth, get_current_user
 
 log = logging.getLogger(__name__)
+
+AVATAR_DIR = Path(__file__).resolve().parents[4] / "data" / "avatars"
+AVATAR_DIR.mkdir(parents=True, exist_ok=True)
+MAX_AVATAR_SIZE = 2 * 1024 * 1024
+ALLOWED_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
 
 
 class SignupRequest(BaseModel):
@@ -72,6 +79,11 @@ async def signup(request: Request) -> JSONResponse:
         user_data["id"], "signup",
         {"role": role, "ip": request.client.host if request.client else ""},
     )
+    audit = getattr(app.state, "audit_log", None)
+    if audit:
+        await audit.record(user_data["id"], "signup", "user", user_data["id"],
+                           details={"role": role},
+                           ip=request.client.host if request.client else "")
 
     session_mgr = app.state.session_manager
     token = session_mgr.create_token(user_data["id"], role)
@@ -136,6 +148,10 @@ async def login(request: Request) -> JSONResponse:
     await app.state.activity_log.record_event(user_doc["id"], "login", {
         "ip": request.client.host if request.client else "",
     })
+    audit = getattr(app.state, "audit_log", None)
+    if audit:
+        await audit.record(user_doc["id"], "login", "user", user_doc["id"],
+                           ip=request.client.host if request.client else "")
 
     session_mgr = app.state.session_manager
     token = session_mgr.create_token(user_doc["id"], user_doc["role"])
@@ -234,6 +250,63 @@ async def update_settings(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+@require_auth
+async def upload_avatar(request: Request) -> JSONResponse:
+    user = request.state.user
+    content_type = request.headers.get("content-type", "")
+
+    if "multipart/form-data" not in content_type:
+        return JSONResponse({"error": "Upload a file"}, status_code=400)
+
+    form = await request.form()
+    upload = form.get("avatar")
+    if not upload:
+        return JSONResponse({"error": "No file uploaded"}, status_code=400)
+
+    file_type = getattr(upload, "content_type", "")
+    if file_type not in ALLOWED_TYPES:
+        return JSONResponse({"error": "Only JPG, PNG, GIF, and WebP files are allowed"}, status_code=400)
+
+    data = await upload.read()
+    if len(data) > MAX_AVATAR_SIZE:
+        return JSONResponse({"error": "File too large (max 2 MB)"}, status_code=400)
+
+    ext = ALLOWED_TYPES[file_type]
+    for old in AVATAR_DIR.glob(f"{user['uid']}.*"):
+        old.unlink()
+
+    dest = AVATAR_DIR / f"{user['uid']}{ext}"
+    dest.write_bytes(data)
+
+    await request.app.state.user_repo.update_user(user["uid"], avatar=f"{user['uid']}{ext}")
+
+    return JSONResponse({"ok": True, "avatar_url": f"/api/auth/avatar/{user['uid']}"})
+
+
+@require_auth
+async def delete_avatar(request: Request) -> JSONResponse:
+    user = request.state.user
+    for old in AVATAR_DIR.glob(f"{user['uid']}.*"):
+        old.unlink()
+    await request.app.state.user_repo.update_user(user["uid"], avatar="")
+    return JSONResponse({"ok": True})
+
+
+async def get_avatar(request: Request) -> Response:
+    user_id = request.path_params["user_id"]
+    for f in AVATAR_DIR.glob(f"{user_id}.*"):
+        return FileResponse(str(f), media_type=f"image/{f.suffix[1:]}")
+
+    hue = int(hashlib.md5(user_id.encode()).hexdigest()[:2], 16)
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<rect width="128" height="128" rx="64" fill="hsl({hue}, 45%, 55%)"/>
+<circle cx="64" cy="48" r="22" fill="hsl({hue}, 45%, 75%)"/>
+<ellipse cx="64" cy="110" rx="38" ry="32" fill="hsl({hue}, 45%, 75%)"/>
+</svg>'''
+    return Response(content=svg, media_type="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
 routes = [
     Route("/api/auth/signup", signup, methods=["POST"]),
     Route("/api/auth/login", login, methods=["POST"]),
@@ -242,4 +315,7 @@ routes = [
     Route("/api/auth/profile", update_profile, methods=["PUT"]),
     Route("/api/auth/password", change_password, methods=["POST"]),
     Route("/api/auth/settings", update_settings, methods=["PUT"]),
+    Route("/api/auth/avatar", upload_avatar, methods=["POST"]),
+    Route("/api/auth/avatar", delete_avatar, methods=["DELETE"]),
+    Route("/api/auth/avatar/{user_id}", get_avatar),
 ]

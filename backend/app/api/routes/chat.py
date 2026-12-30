@@ -88,6 +88,7 @@ async def send_message(request: Request) -> StreamingResponse:
     content = body.get("content", "")
     mode = body.get("mode", "chat")
     model_name = body.get("model", "")
+    skill_context = body.get("skill_context", "")
 
     if not content.strip():
         return JSONResponse({"error": "Empty message"}, status_code=400)
@@ -138,6 +139,8 @@ async def send_message(request: Request) -> StreamingResponse:
     messages = []
     if system_prompt:
         messages.append(ChatMessage(role="system", content=system_prompt))
+    if skill_context:
+        messages.append(ChatMessage(role="system", content=skill_context))
     for msg in history:
         messages.append(ChatMessage(role=msg["role"], content=msg["content"]))
 

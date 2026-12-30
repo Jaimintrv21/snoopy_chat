@@ -9,6 +9,34 @@ from .llamacpp_adapter import LlamaCppAdapter
 
 log = logging.getLogger(__name__)
 
+_EMBED_KEYWORDS = {"embed", "embedding", "nomic-embed", "bge", "e5", "gte", "mxbai-embed"}
+_CODING_KEYWORDS = {
+    "code", "coder", "codestral", "starcoder", "deepseek-coder",
+    "codellama", "wizardcoder", "phind", "mimo",
+}
+
+
+def _is_embedding_model(name: str, info: dict) -> bool:
+    lower = name.lower()
+    for kw in _EMBED_KEYWORDS:
+        if kw in lower:
+            return True
+    family = info.get("family", "").lower()
+    if "bert" in family or "embed" in family:
+        return True
+    return False
+
+
+def _guess_category(name: str, info: dict) -> ModelCategory:
+    lower = name.lower()
+    for kw in _CODING_KEYWORDS:
+        if kw in lower:
+            return ModelCategory.CODING
+    family = info.get("family", "").lower()
+    if "code" in family:
+        return ModelCategory.CODING
+    return ModelCategory.CHAT
+
 
 class InMemoryModelRegistry(ModelRegistry):
     def __init__(self):
@@ -37,10 +65,11 @@ class InMemoryModelRegistry(ModelRegistry):
             names = await adapter.list_models()
             for name in names:
                 info = await adapter.get_model_info(name)
-                cat = self._category_overrides.get(name, ModelCategory.CHAT)
-                model = ModelInfo(
+                if _is_embedding_model(name, info):
+                    continue
+                cat = self._category_overrides.get(name, _guess_category(name, info))
+                base = dict(
                     name=name,
-                    category=cat,
                     provider="ollama",
                     pc_name=pc,
                     size_bytes=info.get("size_bytes", 0),
@@ -49,6 +78,7 @@ class InMemoryModelRegistry(ModelRegistry):
                     supports_tools=info.get("supports_tools", False),
                     quantization=info.get("quantization", ""),
                 )
+                model = ModelInfo(**base, category=cat)
                 key = f"{pc}:{name}"
                 self._models[key] = model
                 discovered.append(model)
@@ -76,7 +106,10 @@ class InMemoryModelRegistry(ModelRegistry):
         return self._models.get(f"{pc}:{name}")
 
     async def get_available_models(self, category: ModelCategory) -> list[ModelInfo]:
-        return [m for m in self._models.values() if m.category == category]
+        results = [m for m in self._models.values() if m.category == category]
+        if category == ModelCategory.CODING and not results:
+            results = [m for m in self._models.values() if m.category == ModelCategory.CHAT]
+        return results
 
     async def set_model_category(self, name: str, category: ModelCategory) -> None:
         self._category_overrides[name] = category
@@ -102,6 +135,8 @@ class InMemoryModelRegistry(ModelRegistry):
         models = list(self._models.values())
         chat_models = [m for m in models if m.category == ModelCategory.CHAT]
         coding_models = [m for m in models if m.category == ModelCategory.CODING]
+        if not coding_models:
+            coding_models = chat_models
         return {
             "total": len(models),
             "chat": {

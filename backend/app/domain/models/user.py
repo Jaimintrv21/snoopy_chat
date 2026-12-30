@@ -33,6 +33,7 @@ class User:
     password_changed_at: Optional[datetime] = None
     last_login: Optional[datetime] = None
     last_active: Optional[datetime] = None
+    avatar: str = ""
     settings: dict = field(default_factory=dict)
     allowed_workspaces: list[str] = field(default_factory=list)
 
@@ -66,6 +67,7 @@ class User:
             "display_name": self.display_name,
             "role": self.role.value,
             "status": self.status.value,
+            "avatar_url": f"/api/auth/avatar/{self.id}" if self.id else "",
         }
 
     def to_admin_dict(self) -> dict:
