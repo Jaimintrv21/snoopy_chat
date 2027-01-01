@@ -41,7 +41,7 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
   const modes = [
     { key: "chat" as const, label: "Chat", icon: <IconChatIcon size={14} />, desc: "General conversation with your local AI" },
     { key: "code" as const, label: "Code", icon: <IconCode size={14} />, desc: "Get help writing, debugging, and explaining code" },
-    { key: "agent" as const, label: "Agent", icon: <IconRobot size={14} />, badge: "Coming Soon", desc: "Autonomous coding agent that can edit files and run commands", disabled: true },
+    { key: "agent" as const, label: "Agent", icon: <IconRobot size={14} />, desc: "Autonomous agent that can create tasks, set reminders, and manage your calendar" },
   ];
 
   const activeMode = modes.find(m => m.key === mode)!;
@@ -466,11 +466,11 @@ export function ChatView({ chatId, onChatCreated }: ChatViewProps) {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className={`text-sm font-medium ${isDisabled ? "text-text-muted" : mode === m.key ? "text-text-primary" : "text-text-secondary"}`}>{m.label}</span>
-                              {m.badge && (
+                              {"badge" in m && (m as any).badge && (
                                 <span className={`text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-pill leading-tight ${
                                   isDisabled ? "bg-text-muted/15 text-text-muted" : "bg-status-warning-fill/20 text-status-warning-text"
                                 }`}>
-                                  {m.badge}
+                                  {(m as any).badge}
                                 </span>
                               )}
                             </div>

@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from ...domain.interfaces.memory_store import MemoryStore
+from ...domain.interfaces.llm_provider import ChatMessage
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +38,12 @@ def contains_secret(text: str) -> bool:
 
 
 class FactExtractor:
-    def __init__(self, memory_store: MemoryStore, llm_provider: Any = None, model: str = ""):
+    def __init__(self, memory_store: MemoryStore, llm_provider: Any = None, model: str = "",
+                 registry: Any = None):
         self._store = memory_store
         self._llm = llm_provider
         self._model = model
+        self._registry = registry
         self._queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=100)
         self._running = False
         self._task: asyncio.Task | None = None
@@ -84,6 +87,24 @@ class FactExtractor:
                 log.exception("Extraction error: %s", e,
                               extra={"component": "memory", "event": "extract_error"})
 
+    async def _resolve_model(self) -> tuple[Any, str]:
+        if self._llm and self._model:
+            return self._llm, self._model
+        if self._registry:
+            try:
+                from ...domain.interfaces import ModelCategory
+                available = await self._registry.get_available_models(ModelCategory.CHAT)
+                available = [m for m in available if m.has_capacity]
+                if available:
+                    model_name = available[0].name
+                    pc_name = available[0].pc_name
+                    provider = self._registry.get_provider(model_name, pc_name)
+                    if provider:
+                        return provider, model_name
+            except Exception:
+                pass
+        return None, ""
+
     async def _extract(self, item: dict) -> None:
         user_id = item["user_id"]
         chat_id = item["chat_id"]
@@ -94,16 +115,21 @@ class FactExtractor:
 
         conversation = self._format_messages(messages)
 
-        if self._llm and self._model:
+        llm, model = await self._resolve_model()
+        if llm and model:
             try:
-                response = await self._llm.generate(
-                    model=self._model,
-                    messages=[
-                        {"role": "system", "content": EXTRACT_SYSTEM_PROMPT},
-                        {"role": "user", "content": conversation},
+                response_parts: list[str] = []
+                async for chunk in llm.generate_stream(
+                    model,
+                    [
+                        ChatMessage(role="system", content=EXTRACT_SYSTEM_PROMPT),
+                        ChatMessage(role="user", content=conversation),
                     ],
-                )
-                if isinstance(response, str):
+                ):
+                    if chunk.text:
+                        response_parts.append(chunk.text)
+                response = "".join(response_parts)
+                if response and "[Model error" not in response and "[Connection error" not in response:
                     await self._parse_and_store(response, user_id, chat_id)
                     return
             except Exception as e:
@@ -167,7 +193,7 @@ class FactExtractor:
         user_messages = [m for m in messages if m.get("role") == "user"]
         for msg in user_messages[-5:]:
             content = msg.get("content", "")
-            if not isinstance(content, str) or len(content) < 20:
+            if not isinstance(content, str) or len(content) < 15:
                 continue
             if contains_secret(content):
                 continue
@@ -175,10 +201,12 @@ class FactExtractor:
             sentences = re.split(r"[.!?]\s+", content)
             for sentence in sentences:
                 sentence = sentence.strip()
-                if len(sentence) > 30 and any(kw in sentence.lower() for kw in
+                if len(sentence) > 20 and any(kw in sentence.lower() for kw in
                     ["prefer", "always", "never", "use", "want", "need",
                      "architecture", "stack", "framework", "database",
-                     "deploy", "config", "setting"]):
+                     "deploy", "config", "setting", "model", "build",
+                     "create", "make", "fix", "change", "update", "add",
+                     "tell", "explain", "how", "what", "show", "help"]):
                     await self._store.store_memory(
                         user_id=user_id,
                         content=sentence[:300],

@@ -105,6 +105,49 @@ async def model_pulse(request: Request) -> JSONResponse:
     })
 
 
+@require_admin
+async def get_performance_settings(request: Request) -> JSONResponse:
+    registry = request.app.state.model_registry
+    settings = getattr(registry, "_perf_settings", {})
+    hw = request.app.state.hardware_info
+    gpu_vram = hw.gpus[0].vram_mb if hw.gpus else 0
+
+    return JSONResponse({
+        "settings": settings,
+        "defaults": {
+            "num_ctx": 4096,
+            "num_gpu": -1,
+            "flash_attn": True,
+            "kv_cache_type": "q8_0",
+            "num_predict": 4096,
+        },
+        "hardware": {
+            "gpu_vram_mb": gpu_vram,
+            "ram_mb": hw.ram_mb,
+            "cuda": hw.gpus[0].cuda_available if hw.gpus else False,
+            "tier": hw.tier,
+        },
+    })
+
+
+async def _perf_dispatcher(request: Request):
+    if request.method == "PUT":
+        return await set_performance_settings(request)
+    return await get_performance_settings(request)
+
+
+@require_admin
+async def set_performance_settings(request: Request) -> JSONResponse:
+    body = await request.json()
+    registry = request.app.state.model_registry
+    allowed = {"num_ctx", "num_gpu", "flash_attn", "kv_cache_type", "num_predict", "temperature", "top_p"}
+    settings = {k: v for k, v in body.items() if k in allowed}
+    if not hasattr(registry, "_perf_settings"):
+        registry._perf_settings = {}
+    registry._perf_settings.update(settings)
+    return JSONResponse({"ok": True, "settings": registry._perf_settings})
+
+
 routes = [
     Route("/api/models", list_models),
     Route("/api/models/status", model_status),
@@ -112,5 +155,6 @@ routes = [
     Route("/api/models/category", set_category, methods=["PUT"]),
     Route("/api/models/preload", preload_model, methods=["POST"]),
     Route("/api/models/queue", queue_status),
+    Route("/api/models/performance", _perf_dispatcher, methods=["GET", "PUT"]),
     Route("/api/hardware", hardware_info),
 ]

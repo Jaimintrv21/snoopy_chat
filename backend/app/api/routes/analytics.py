@@ -14,6 +14,20 @@ log = logging.getLogger(__name__)
 
 
 def _parse_time_range(request: Request) -> tuple[Optional[datetime], Optional[datetime]]:
+    preset = request.query_params.get("preset", "")
+    if preset:
+        now = datetime.now(timezone.utc)
+        end = now
+        if preset == "today":
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        elif preset == "7d":
+            start = now - timedelta(days=7)
+        elif preset == "30d":
+            start = now - timedelta(days=30)
+        else:
+            start = None
+            end = None
+        return start, end
     start_str = request.query_params.get("start", "")
     end_str = request.query_params.get("end", "")
     start = datetime.fromisoformat(start_str) if start_str else None
@@ -183,9 +197,126 @@ async def analytics_user_flow(request: Request) -> JSONResponse:
     return JSONResponse({"flows": flows})
 
 
+@require_admin
+async def analytics_users(request: Request) -> JSONResponse:
+    start, end = _parse_time_range(request)
+    db = request.app.state.db
+
+    query: dict = {}
+    if start or end:
+        date_filter: dict = {}
+        if start:
+            date_filter["$gte"] = start
+        if end:
+            date_filter["$lte"] = end
+        query["created_at"] = date_filter
+
+    msg_pipeline = [
+        {"$match": {**query}},
+        {"$group": {
+            "_id": "$user_id",
+            "messages": {"$sum": 1},
+            "last_active": {"$max": "$created_at"},
+        }},
+        {"$sort": {"messages": -1}},
+        {"$limit": 50},
+    ]
+    msg_cursor = await db.db.messages.aggregate(msg_pipeline)
+    user_stats_map: dict = {}
+    async for doc in msg_cursor:
+        uid = doc["_id"]
+        user_stats_map[uid] = {
+            "user_id": uid, "username": "", "messages": doc["messages"],
+            "chats": 0, "last_active": doc["last_active"].isoformat() if doc.get("last_active") else "",
+        }
+
+    chat_pipeline = [
+        {"$match": {**query}},
+        {"$group": {"_id": "$user_id", "chats": {"$sum": 1}}},
+    ]
+    chat_cursor = await db.db.chats.aggregate(chat_pipeline)
+    async for doc in chat_cursor:
+        uid = doc["_id"]
+        if uid in user_stats_map:
+            user_stats_map[uid]["chats"] = doc["chats"]
+
+    if user_stats_map:
+        from bson import ObjectId
+        user_ids = list(user_stats_map.keys())
+        oids = []
+        for uid in user_ids:
+            try:
+                oids.append(ObjectId(uid))
+            except Exception:
+                pass
+        if oids:
+            user_cursor = db.db.users.find({"_id": {"$in": oids}}, {"username": 1})
+            async for doc in user_cursor:
+                uid = str(doc["_id"])
+                if uid in user_stats_map:
+                    user_stats_map[uid]["username"] = doc.get("username", "")
+
+    users = sorted(user_stats_map.values(), key=lambda u: u["messages"], reverse=True)
+    return JSONResponse({"users": users})
+
+
+@require_admin
+async def analytics_activities(request: Request) -> JSONResponse:
+    start, end = _parse_time_range(request)
+    db = request.app.state.db
+    limit = min(int(request.query_params.get("limit", "100")), 500)
+    skip = int(request.query_params.get("skip", "0"))
+
+    query: dict = {}
+    if start or end:
+        date_filter: dict = {}
+        if start:
+            date_filter["$gte"] = start
+        if end:
+            date_filter["$lte"] = end
+        query["created_at"] = date_filter
+
+    total = await db.db.activity_events.count_documents(query)
+    cursor = db.db.activity_events.find(query).sort("created_at", -1).skip(skip).limit(limit)
+
+    events = []
+    user_ids = set()
+    async for doc in cursor:
+        uid = doc.get("user_id", "")
+        user_ids.add(uid)
+        events.append({
+            "id": str(doc["_id"]),
+            "user_id": uid,
+            "event_type": doc.get("event_type", ""),
+            "details": doc.get("details", {}),
+            "created_at": doc["created_at"].isoformat() if doc.get("created_at") else "",
+        })
+
+    username_map: dict[str, str] = {}
+    if user_ids:
+        from bson import ObjectId
+        oids = []
+        for uid in user_ids:
+            try:
+                oids.append(ObjectId(uid))
+            except Exception:
+                pass
+        if oids:
+            user_cursor = db.db.users.find({"_id": {"$in": oids}}, {"username": 1})
+            async for doc in user_cursor:
+                username_map[str(doc["_id"])] = doc.get("username", "")
+
+    for e in events:
+        e["username"] = username_map.get(e["user_id"], "")
+
+    return JSONResponse({"events": events, "total": total})
+
+
 routes = [
     Route("/api/admin/analytics", analytics_overview),
     Route("/api/admin/analytics/tokens", analytics_tokens),
     Route("/api/admin/analytics/response-times", analytics_response_times),
     Route("/api/admin/analytics/user-flow", analytics_user_flow),
+    Route("/api/admin/analytics/users", analytics_users),
+    Route("/api/admin/analytics/activities", analytics_activities),
 ]

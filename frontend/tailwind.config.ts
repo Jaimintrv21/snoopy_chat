@@ -65,10 +65,20 @@ export default {
           "0%, 80%, 100%": { opacity: "0.3", transform: "scale(0.8)" },
           "40%": { opacity: "1", transform: "scale(1.2)" },
         },
+        slideIn: {
+          from: { opacity: "0", transform: "translateX(100%)" },
+          to: { opacity: "1", transform: "translateX(0)" },
+        },
+        slideOut: {
+          from: { opacity: "1", transform: "translateX(0)" },
+          to: { opacity: "0", transform: "translateX(100%)" },
+        },
       },
       animation: {
         fadeIn: "fadeIn 0.2s ease-out",
         slideUp: "slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+        slideIn: "slideIn 0.3s cubic-bezier(0.22, 1, 0.36, 1)",
+        slideOut: "slideOut 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards",
       },
     },
   },

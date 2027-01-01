@@ -32,14 +32,17 @@ from .connector.router import ModelRouter
 from .api.middleware.security import CSPMiddleware, CsrfMiddleware
 from .adapters.database.skill_repo import MongoSkillRepository
 from .adapters.database.audit_repo import AuditLog
-from .api.routes import health, auth, chat, models, connector, admin, sse, workspace, agent, memory, skills, backup, logs, analytics, warnings
+from .adapters.database.task_repo import TaskRepository
+from .scheduler.reminders import ReminderScheduler
+from .api.routes import health, auth, chat, models, connector, admin, sse, workspace, agent, memory, skills, backup, logs, analytics, warnings, tasks
 
 log = logging.getLogger(__name__)
 
 
 def create_app() -> Starlette:
     config = AppConfig.load()
-    setup_logging(config.log.dir, config.log.level)
+    setup_logging(config.log.dir, config.log.level,
+                  mongo_uri=config.database.mongo_uri, mongo_db=config.database.mongo_db)
 
     all_routes = []
     all_routes.extend(health.routes)
@@ -57,6 +60,7 @@ def create_app() -> Starlette:
     all_routes.extend(logs.routes)
     all_routes.extend(analytics.routes)
     all_routes.extend(warnings.routes)
+    all_routes.extend(tasks.routes)
 
     frontend_dist = config.root_dir / "frontend" / "dist"
     if frontend_dist.exists():
@@ -135,6 +139,19 @@ def create_app() -> Starlette:
         )
 
         if connected:
+            task_repo = TaskRepository(db)
+            await task_repo.ensure_indexes()
+            app.state.task_repo = task_repo
+
+            from .api.routes.sse import broadcast_status
+            reminder_scheduler = ReminderScheduler(task_repo, broadcast_status)
+            reminder_scheduler.start()
+            app.state.reminder_scheduler = reminder_scheduler
+        else:
+            app.state.task_repo = None
+            app.state.reminder_scheduler = None
+
+        if connected:
             pcs = await app.state.connector_repo.list_pcs()
             for pc in pcs:
                 if pc.enabled and pc.status.value == "approved":
@@ -178,7 +195,7 @@ def create_app() -> Starlette:
         if neo4j_connected:
             app.state.memory_store = neo4j_store
             app.state.memory_retriever = MemoryRetriever(neo4j_store)
-            app.state.fact_extractor = FactExtractor(neo4j_store, main_ollama, "")
+            app.state.fact_extractor = FactExtractor(neo4j_store, registry=registry)
             app.state.fact_extractor.start()
         else:
             app.state.memory_store = None
@@ -192,6 +209,8 @@ def create_app() -> Starlette:
         yield
 
         log.info("Snoopy Chat shutting down", extra={"component": "system", "event": "shutdown"})
+        if hasattr(app.state, "reminder_scheduler") and app.state.reminder_scheduler:
+            app.state.reminder_scheduler.stop()
         if hasattr(app.state, "_checkin_server") and app.state._checkin_server:
             app.state._checkin_server.should_exit = True
         if hasattr(app.state, "fact_extractor") and app.state.fact_extractor:
@@ -208,13 +227,14 @@ def create_app() -> Starlette:
 
     from .api.middleware.auth import AuthenticationError, AuthorizationError
 
-    @app.exception_handler(AuthenticationError)
     async def auth_error_handler(request, exc):
         return JSONResponse({"error": "Not authenticated"}, status_code=401)
 
-    @app.exception_handler(AuthorizationError)
     async def authz_error_handler(request, exc):
         return JSONResponse({"error": "Admin access required"}, status_code=403)
+
+    app.exception_handlers[AuthenticationError] = auth_error_handler
+    app.exception_handlers[AuthorizationError] = authz_error_handler
 
     app.add_middleware(CSPMiddleware)
     app.add_middleware(CsrfMiddleware)

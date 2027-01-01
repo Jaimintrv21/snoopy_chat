@@ -21,6 +21,9 @@ class GenerationOptions:
     max_tokens: int = 4096
     stop: list[str] = field(default_factory=list)
     tools: list[dict] = field(default_factory=list)
+    num_ctx: int = 4096
+    num_gpu: int = -1  # -1 = all layers on GPU
+    use_flash_attention: bool = True
 
 
 @dataclass

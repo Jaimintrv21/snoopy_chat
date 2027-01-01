@@ -297,7 +297,8 @@ async def delete_avatar(request: Request) -> JSONResponse:
 async def get_avatar(request: Request) -> Response:
     user_id = request.path_params["user_id"]
     for f in AVATAR_DIR.glob(f"{user_id}.*"):
-        return FileResponse(str(f), media_type=f"image/{f.suffix[1:]}")
+        return FileResponse(str(f), media_type=f"image/{f.suffix[1:]}",
+                            headers={"Cache-Control": "no-cache"})
 
     hue = int(hashlib.md5(user_id.encode()).hexdigest()[:2], 16)
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
@@ -306,7 +307,13 @@ async def get_avatar(request: Request) -> Response:
 <ellipse cx="64" cy="110" rx="38" ry="32" fill="hsl({hue}, 45%, 75%)"/>
 </svg>'''
     return Response(content=svg, media_type="image/svg+xml",
-                    headers={"Cache-Control": "public, max-age=3600"})
+                    headers={"Cache-Control": "no-cache"})
+
+
+async def _avatar_dispatch(request: Request):
+    if request.method == "DELETE":
+        return await delete_avatar(request)
+    return await upload_avatar(request)
 
 
 routes = [
@@ -317,7 +324,6 @@ routes = [
     Route("/api/auth/profile", update_profile, methods=["PUT"]),
     Route("/api/auth/password", change_password, methods=["POST"]),
     Route("/api/auth/settings", update_settings, methods=["PUT"]),
-    Route("/api/auth/avatar", upload_avatar, methods=["POST"]),
-    Route("/api/auth/avatar", delete_avatar, methods=["DELETE"]),
+    Route("/api/auth/avatar", _avatar_dispatch, methods=["POST", "DELETE"]),
     Route("/api/auth/avatar/{user_id}", get_avatar),
 ]

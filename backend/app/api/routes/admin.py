@@ -324,6 +324,133 @@ async def admin_privacy_notice(request: Request) -> JSONResponse:
     })
 
 
+@require_admin
+async def admin_memory_list(request: Request) -> JSONResponse:
+    store = getattr(request.app.state, "memory_store", None)
+    if not store or not store._driver:
+        return JSONResponse({"memories": [], "total": 0, "available": False})
+
+    skip = int(request.query_params.get("skip", "0"))
+    limit = min(int(request.query_params.get("limit", "50")), 200)
+    user_filter = request.query_params.get("user_id", "")
+
+    async with store._driver.session() as session:
+        where = "WHERE m.userId = $userId" if user_filter else ""
+        params: dict = {"skip": skip, "limit": limit}
+        if user_filter:
+            params["userId"] = user_filter
+
+        count_result = await session.run(
+            f"MATCH (m:Memory) {where} RETURN count(m) as total", **params,
+        )
+        total_rec = await count_result.single()
+        total = total_rec["total"] if total_rec else 0
+
+        result = await session.run(
+            f"""
+            MATCH (m:Memory) {where}
+            RETURN m ORDER BY m.createdAt DESC
+            SKIP $skip LIMIT $limit
+            """,
+            **params,
+        )
+        memories = []
+        async for record in result:
+            n = record["m"]
+            memories.append({
+                "id": n["id"],
+                "user_id": n.get("userId", ""),
+                "content": n["content"],
+                "source_chat_id": n.get("sourceChatId", ""),
+                "created_at": n.get("createdAt", ""),
+            })
+
+    return JSONResponse({"memories": memories, "total": total, "available": True})
+
+
+@require_admin
+async def admin_memory_graph(request: Request) -> JSONResponse:
+    store = getattr(request.app.state, "memory_store", None)
+    if not store or not store._driver:
+        return JSONResponse({"nodes": [], "edges": [], "available": False})
+
+    user_filter = request.query_params.get("user_id", "")
+    node_limit = min(int(request.query_params.get("limit", "100")), 500)
+
+    async with store._driver.session() as session:
+        where = "{userId: $userId}" if user_filter else ""
+        params: dict = {"limit": node_limit}
+        if user_filter:
+            params["userId"] = user_filter
+
+        nodes = []
+        result = await session.run(
+            f"MATCH (n {where}) RETURN n, labels(n) as labels LIMIT $limit", **params,
+        )
+        async for record in result:
+            n = record["n"]
+            lbls = record["labels"]
+            node_type = "memory"
+            if "Entity" in lbls:
+                node_type = "entity"
+            elif "ChatSummary" in lbls:
+                node_type = "summary"
+            nodes.append({
+                "id": n.get("id", ""),
+                "label": n.get("name", n.get("content", "")[:60]),
+                "type": node_type,
+                "entity_type": n.get("entityType", ""),
+                "user_id": n.get("userId", ""),
+            })
+
+        edges = []
+        result = await session.run(
+            f"""
+            MATCH (a {where})-[r]->(b)
+            WHERE b.userId = a.userId
+            RETURN a.id as source, b.id as target, type(r) as rel_type
+            LIMIT $limit
+            """,
+            **params,
+        )
+        async for record in result:
+            edges.append({
+                "source": record["source"],
+                "target": record["target"],
+                "type": record["rel_type"],
+            })
+
+    return JSONResponse({"nodes": nodes, "edges": edges, "available": True})
+
+
+@require_admin
+async def admin_memory_stats(request: Request) -> JSONResponse:
+    store = getattr(request.app.state, "memory_store", None)
+    if not store or not store._driver:
+        return JSONResponse({"available": False})
+
+    async with store._driver.session() as session:
+        mem_result = await session.run("MATCH (m:Memory) RETURN count(m) as c")
+        mem_rec = await mem_result.single()
+        ent_result = await session.run("MATCH (e:Entity) RETURN count(e) as c")
+        ent_rec = await ent_result.single()
+        rel_result = await session.run("MATCH ()-[r]->() RETURN count(r) as c")
+        rel_rec = await rel_result.single()
+        sum_result = await session.run("MATCH (s:ChatSummary) RETURN count(s) as c")
+        sum_rec = await sum_result.single()
+        user_result = await session.run("MATCH (m:Memory) RETURN DISTINCT m.userId as uid")
+        users = [r["uid"] async for r in user_result]
+
+    return JSONResponse({
+        "available": True,
+        "memories": mem_rec["c"] if mem_rec else 0,
+        "entities": ent_rec["c"] if ent_rec else 0,
+        "relationships": rel_rec["c"] if rel_rec else 0,
+        "summaries": sum_rec["c"] if sum_rec else 0,
+        "users": users,
+    })
+
+
 routes = [
     Route("/api/admin/overview", admin_overview),
     Route("/api/admin/users", admin_users),
@@ -339,5 +466,8 @@ routes = [
     Route("/api/admin/audit/export", admin_audit_export),
     Route("/api/admin/activity-chart", admin_activity_chart),
     Route("/api/admin/privacy-notice", admin_privacy_notice),
+    Route("/api/admin/memory", admin_memory_list),
+    Route("/api/admin/memory/graph", admin_memory_graph),
+    Route("/api/admin/memory/stats", admin_memory_stats),
     Route("/api/heartbeat", heartbeat, methods=["POST"]),
 ]

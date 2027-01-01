@@ -74,6 +74,51 @@ TOOL_DEFINITIONS = [
         "parameters": {},
     },
     {
+        "name": "get_time",
+        "description": "Get the current date, time, and day of the week.",
+        "parameters": {},
+    },
+    {
+        "name": "list_tasks",
+        "description": "List the user's tasks. Optionally filter by status (pending, completed) or date range.",
+        "parameters": {
+            "status": {"type": "string", "default": ""},
+            "from_date": {"type": "string", "default": ""},
+            "to_date": {"type": "string", "default": ""},
+        },
+    },
+    {
+        "name": "create_task",
+        "description": "Create a task with a title, optional description, due date (YYYY-MM-DD), time (HH:MM), reminder datetime (ISO format), and priority (low/medium/high).",
+        "parameters": {
+            "title": {"type": "string", "required": True},
+            "description": {"type": "string", "default": ""},
+            "due_date": {"type": "string", "default": ""},
+            "due_time": {"type": "string", "default": ""},
+            "reminder_at": {"type": "string", "default": ""},
+            "priority": {"type": "string", "default": "medium"},
+            "tags": {"type": "array", "default": []},
+        },
+    },
+    {
+        "name": "update_task",
+        "description": "Update a task by its task_id. Can change title, status, priority, due_date, due_time, reminder_at.",
+        "parameters": {
+            "task_id": {"type": "string", "required": True},
+            "title": {"type": "string"},
+            "status": {"type": "string"},
+            "priority": {"type": "string"},
+            "due_date": {"type": "string"},
+            "due_time": {"type": "string"},
+            "reminder_at": {"type": "string"},
+        },
+    },
+    {
+        "name": "delete_task",
+        "description": "Delete a task by its task_id.",
+        "parameters": {"task_id": {"type": "string", "required": True}},
+    },
+    {
         "name": "run_tests",
         "description": "Run the project's test suite. Auto-detects the test runner.",
         "parameters": {"command": {"type": "string", "default": ""}},
@@ -132,6 +177,55 @@ async def execute_tool(workspace: LocalWorkspace, name: str, args: dict[str, Any
         elif name == "run_tests":
             result = await workspace.run_tests(args.get("command", ""))
             return {"result": asdict(result)}
+
+        elif name == "get_time":
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc)
+            return {
+                "utc": now.isoformat(),
+                "date": now.strftime("%Y-%m-%d"),
+                "time": now.strftime("%H:%M:%S"),
+                "day": now.strftime("%A"),
+            }
+
+        elif name == "list_tasks":
+            if not hasattr(workspace, "_task_repo") or not workspace._task_repo:
+                return {"error": "Task system not available"}
+            tasks, total = await workspace._task_repo.list_tasks(
+                workspace._user_id or "",
+                args.get("status", ""),
+                args.get("from_date", ""),
+                args.get("to_date", ""),
+            )
+            return {"tasks": tasks, "total": total}
+
+        elif name == "create_task":
+            if not hasattr(workspace, "_task_repo") or not workspace._task_repo:
+                return {"error": "Task system not available"}
+            task = await workspace._task_repo.create(
+                user_id=workspace._user_id or "",
+                title=args["title"],
+                description=args.get("description", ""),
+                due_date=args.get("due_date") or None,
+                due_time=args.get("due_time") or None,
+                reminder_at=args.get("reminder_at") or None,
+                priority=args.get("priority", "medium"),
+                tags=args.get("tags", []),
+            )
+            return {"task": task}
+
+        elif name == "update_task":
+            if not hasattr(workspace, "_task_repo") or not workspace._task_repo:
+                return {"error": "Task system not available"}
+            updates = {k: v for k, v in args.items() if k != "task_id" and v}
+            task = await workspace._task_repo.update(args["task_id"], workspace._user_id or "", updates)
+            return {"task": task} if task else {"error": "Task not found"}
+
+        elif name == "delete_task":
+            if not hasattr(workspace, "_task_repo") or not workspace._task_repo:
+                return {"error": "Task system not available"}
+            ok = await workspace._task_repo.delete(args["task_id"], workspace._user_id or "")
+            return {"ok": ok}
 
         else:
             return {"error": f"Unknown tool: {name}"}

@@ -6,6 +6,7 @@ interface AvatarProps {
   avatarUrl?: string;
   size?: number;
   className?: string;
+  cacheBust?: number;
 }
 
 function getInitials(username: string): string {
@@ -33,9 +34,10 @@ const GRADIENT_PAIRS = [
   ["#2563EB", "#7C3AED"],
 ];
 
-export function Avatar({ userId, username = "", avatarUrl, size = 32, className = "" }: AvatarProps) {
+export function Avatar({ userId, username = "", avatarUrl, size = 32, className = "", cacheBust }: AvatarProps) {
   const [imgError, setImgError] = useState(false);
-  const src = avatarUrl || (userId ? `/api/auth/avatar/${userId}` : "");
+  const base = avatarUrl || (userId ? `/api/auth/avatar/${userId}` : "");
+  const src = base && cacheBust ? `${base}${base.includes("?") ? "&" : "?"}v=${cacheBust}` : base;
   const hash = hashCode(userId || username);
   const gradientPair = GRADIENT_PAIRS[hash % GRADIENT_PAIRS.length]!;
 

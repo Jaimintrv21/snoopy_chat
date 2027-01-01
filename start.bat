@@ -63,9 +63,27 @@ call :start_neo4j
 :: ---- Ollama ----
 call :start_ollama
 
+:: ---- Detect LAN IP ----
+set "LAN_IP="
+for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /R "IPv4.*[0-9][0-9]*\.[0-9][0-9]*\.[0-9]"') do (
+    for /f "tokens=1" %%b in ("%%a") do (
+        if not "%%b"=="127.0.0.1" (
+            if not defined LAN_IP set "LAN_IP=%%b"
+        )
+    )
+)
+
 :: ---- Backend (serves frontend too) ----
 echo [Snoopy] Starting backend server...
-echo [Snoopy] Open http://127.0.0.1:8000 in your browser
+echo.
+echo   ===================================================
+echo     Snoopy Chat is ready!
+echo     Local:   http://127.0.0.1:8000
+if defined LAN_IP (
+echo     Network: http://!LAN_IP!:8000
+)
+echo   ===================================================
+echo.
 title Snoopy Chat
 "%PYTHON%" -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --log-level warning
 

@@ -187,15 +187,53 @@ async def rebuild_graph(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, "nodes_rebuilt": count})
 
 
+async def sync_memories(request: Request) -> JSONResponse:
+    from ..middleware.auth import require_admin as _ra
+    user = await _ra(request)
+
+    extractor = getattr(request.app.state, "fact_extractor", None)
+    chat_repo = getattr(request.app.state, "chat_repo", None)
+    if not extractor or not chat_repo:
+        return JSONResponse({"error": "Memory extraction not available"}, status_code=503)
+
+    db = request.app.state.db
+    chats_cursor = db.db.chats.find({}).limit(200)
+    queued = 0
+    async for chat_doc in chats_cursor:
+        chat_id = str(chat_doc.get("_id", ""))
+        uid = chat_doc.get("user_id", "")
+        if not chat_id or not uid:
+            continue
+        messages = await chat_repo.get_messages(chat_id, uid, limit=20)
+        if messages:
+            await extractor.enqueue(uid, chat_id, messages)
+            queued += 1
+
+    return JSONResponse({"ok": True, "chats_queued": queued})
+
+
+async def _memory_collection(request: Request):
+    if request.method == "POST":
+        return await create_memory(request)
+    return JSONResponse({"error": "Method not allowed"}, status_code=405)
+
+
+async def _memory_item(request: Request):
+    if request.method == "PUT":
+        return await update_memory(request)
+    if request.method == "DELETE":
+        return await delete_memory(request)
+    return await get_memory(request)
+
+
 routes = [
     Route("/api/memory/status", memory_status, methods=["GET"]),
     Route("/api/memory/search", search_memories, methods=["GET"]),
-    Route("/api/memory/{memory_id}", get_memory, methods=["GET"]),
-    Route("/api/memory", create_memory, methods=["POST"]),
-    Route("/api/memory/{memory_id}", update_memory, methods=["PUT"]),
-    Route("/api/memory/{memory_id}", delete_memory, methods=["DELETE"]),
     Route("/api/memory/context", get_context, methods=["GET"]),
     Route("/api/memory/export", export_memories, methods=["GET"]),
     Route("/api/memory/import", import_memories, methods=["POST"]),
     Route("/api/memory/rebuild", rebuild_graph, methods=["POST"]),
+    Route("/api/memory/sync", sync_memories, methods=["POST"]),
+    Route("/api/memory/{memory_id}", _memory_item, methods=["GET", "PUT", "DELETE"]),
+    Route("/api/memory", _memory_collection, methods=["POST"]),
 ]

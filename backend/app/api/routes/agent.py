@@ -61,9 +61,13 @@ async def start_task(request: Request) -> JSONResponse:
             status_code=400,
         )
 
+    workspace._task_repo = getattr(request.app.state, "task_repo", None)
+    workspace._user_id = user.get("uid", user.get("user_id", ""))
+
     loop = _get_agent_loop(request)
+    uid = user.get("uid", user.get("user_id", ""))
     task = await loop.start_task(
-        user_id=user["user_id"],
+        user_id=uid,
         chat_id=body.get("chat_id", ""),
         prompt=prompt,
     )
@@ -79,7 +83,7 @@ async def stream_task(request: Request) -> StreamingResponse:
 
     if not task:
         return JSONResponse({"error": "Task not found"}, status_code=404)
-    if task.user_id != user["user_id"]:
+    if task.user_id != user.get("uid", user.get("user_id", "")):
         return JSONResponse({"error": "Not your task"}, status_code=403)
 
     async def event_stream():
@@ -100,7 +104,7 @@ async def get_task(request: Request) -> JSONResponse:
 
     if not task:
         return JSONResponse({"error": "Task not found"}, status_code=404)
-    if task.user_id != user["user_id"]:
+    if task.user_id != user.get("uid", user.get("user_id", "")):
         return JSONResponse({"error": "Not your task"}, status_code=403)
 
     return JSONResponse(_serialize_task(task))
@@ -109,7 +113,7 @@ async def get_task(request: Request) -> JSONResponse:
 async def list_tasks(request: Request) -> JSONResponse:
     user = await require_auth(request)
     loop = _get_agent_loop(request)
-    tasks = loop.list_tasks(user["user_id"])
+    tasks = loop.list_tasks(user.get("uid", user.get("user_id", "")))
     return JSONResponse({"tasks": [_serialize_task(t) for t in tasks]})
 
 
@@ -127,7 +131,7 @@ async def approve_step(request: Request) -> JSONResponse:
 
     if not task:
         return JSONResponse({"error": "Task not found"}, status_code=404)
-    if task.user_id != user["user_id"]:
+    if task.user_id != user.get("uid", user.get("user_id", "")):
         return JSONResponse({"error": "Not your task"}, status_code=403)
 
     result_step = await loop.approve_step(task, step_index)
@@ -148,7 +152,7 @@ async def reject_step(request: Request) -> JSONResponse:
 
     if not task:
         return JSONResponse({"error": "Task not found"}, status_code=404)
-    if task.user_id != user["user_id"]:
+    if task.user_id != user.get("uid", user.get("user_id", "")):
         return JSONResponse({"error": "Not your task"}, status_code=403)
 
     result_step = await loop.reject_step(task, step_index)
@@ -163,7 +167,7 @@ async def cancel_task(request: Request) -> JSONResponse:
 
     if not task:
         return JSONResponse({"error": "Task not found"}, status_code=404)
-    if task.user_id != user["user_id"]:
+    if task.user_id != user.get("uid", user.get("user_id", "")):
         return JSONResponse({"error": "Not your task"}, status_code=403)
 
     await loop.cancel_task(task_id)
@@ -178,7 +182,7 @@ async def undo_task(request: Request) -> JSONResponse:
 
     if not task:
         return JSONResponse({"error": "Task not found"}, status_code=404)
-    if task.user_id != user["user_id"]:
+    if task.user_id != user.get("uid", user.get("user_id", "")):
         return JSONResponse({"error": "Not your task"}, status_code=403)
 
     success = await loop.undo_task(task_id)

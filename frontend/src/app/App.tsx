@@ -7,6 +7,8 @@ import { ProfilePage } from "@/features/profile/components/ProfilePage";
 import { MemoryManager } from "@/features/memory/components/MemoryManager";
 import { PluginManager } from "@/features/plugins/components/PluginManager";
 import { AdminPanel } from "@/features/admin/components/AdminPanel";
+import { TasksPage } from "@/features/tasks/components/TasksPage";
+import { TaskNotifier } from "@/features/tasks/components/TaskNotifier";
 import { IconMenu } from "@/components/icons";
 
 function useIsMobile(breakpoint = 640) {
@@ -94,11 +96,14 @@ export function App() {
             {currentPage === "memory" && <MemoryManager onClose={() => setCurrentPage("chat")} />}
             {currentPage === "plugins" && <PluginManager onClose={() => setCurrentPage("chat")} />}
             {currentPage === "admin" && <AdminPanel onClose={() => setCurrentPage("chat")} />}
+            {currentPage === "tasks" && <TasksPage onClose={() => setCurrentPage("chat")} />}
             {(currentPage === "profile" || currentPage === "settings") && <ProfilePage />}
           </div>
 
           <StatusPill />
         </main>
+
+        <TaskNotifier />
       </div>
     </AuthGate>
   );

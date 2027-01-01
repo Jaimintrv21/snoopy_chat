@@ -301,29 +301,50 @@ function AdminModelsTab() {
 }
 
 function AdminMemoryTab() {
-  const [query, setQuery] = useState("");
-  const [memories, setMemories] = useState<{ id: string; user_id: string; content: string; created_at: string; score?: number }[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [available, setAvailable] = useState<boolean | null>(null);
+  const [view, setView] = useState<"list" | "graph">("list");
+  const [memories, setMemories] = useState<{ id: string; user_id: string; content: string; source_chat_id?: string; created_at: string }[]>([]);
+  const [stats, setStats] = useState<{ available: boolean; memories: number; entities: number; relationships: number; summaries: number; users: string[] } | null>(null);
+  const [graphData, setGraphData] = useState<{ nodes: { id: string; label: string; type: string; entity_type: string; user_id: string }[]; edges: { source: string; target: string; type: string }[] }>({ nodes: [], edges: [] });
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState("");
+  const [userFilter, setUserFilter] = useState("");
+  const [skip, setSkip] = useState(0);
+  const [total, setTotal] = useState(0);
+  const limit = 30;
 
   useEffect(() => {
-    api<{ available: boolean }>("/api/memory/status").then((d) => setAvailable(d.available)).catch(() => setAvailable(false));
+    api<typeof stats>("/api/admin/memory/stats").then(setStats).catch(() => setStats({ available: false, memories: 0, entities: 0, relationships: 0, summaries: 0, users: [] }));
   }, []);
 
-  async function search() {
-    if (!query.trim()) return;
+  useEffect(() => {
+    if (view === "list") loadMemories();
+    else loadGraph();
+  }, [view, skip, userFilter]);
+
+  async function loadMemories() {
     setLoading(true);
     try {
-      const data = await api<{ memories: typeof memories }>(`/api/memory/search?q=${encodeURIComponent(query)}`);
-      setMemories(data.memories || []);
-    } catch {
-      setMemories([]);
-    } finally {
-      setLoading(false);
-    }
+      const params = new URLSearchParams({ skip: String(skip), limit: String(limit) });
+      if (userFilter) params.set("user_id", userFilter);
+      const data = await api<{ memories: typeof memories; total: number }>(`/api/admin/memory?${params}`);
+      setMemories(data.memories || []); setTotal(data.total || 0);
+    } catch { setMemories([]); setTotal(0); }
+    setLoading(false);
   }
 
-  if (available === false) {
+  async function loadGraph() {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: "150" });
+      if (userFilter) params.set("user_id", userFilter);
+      const data = await api<typeof graphData>(`/api/admin/memory/graph?${params}`);
+      setGraphData(data);
+    } catch { setGraphData({ nodes: [], edges: [] }); }
+    setLoading(false);
+  }
+
+  if (stats && !stats.available) {
     return (
       <div className="text-center py-12">
         <p className="text-text-muted text-sm mb-1">Memory is offline</p>
@@ -332,35 +353,127 @@ function AdminMemoryTab() {
     );
   }
 
+  const nodeColors: Record<string, string> = { memory: "#6366f1", entity: "#f59e0b", summary: "#10b981" };
+
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-heading font-semibold text-text-primary">Combined Memory (All Users)</h3>
-      <div className="flex gap-2">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && search()}
-          placeholder="Search all user memories..."
-          className="flex-1 px-4 py-2 rounded-pill bg-bg border border-border-subtle text-sm text-text-primary placeholder:text-text-muted focus:border-btn-primary focus:outline-none"
-        />
-        <button onClick={search} disabled={loading || !query.trim()} className="px-4 py-2 text-sm rounded-pill bg-btn-primary text-btn-primary-text hover:bg-btn-primary-hover disabled:opacity-40 transition-colors">
-          Search
-        </button>
-      </div>
-      {loading && <p className="text-sm text-text-muted text-center py-8">Searching...</p>}
-      {!loading && memories.length === 0 && <p className="text-sm text-text-muted text-center py-8">{query ? "No memories found" : "Search to view memories across all users"}</p>}
-      <div className="space-y-2">
-        {memories.map((mem) => (
-          <div key={mem.id} className="bg-bg rounded-[14px] border border-border-subtle p-3">
-            <p className="text-sm text-text-primary">{mem.content}</p>
-            <div className="flex items-center gap-3 mt-2 text-[11px] text-text-muted">
-              {mem.user_id && <span>User: {mem.user_id}</span>}
-              {mem.created_at && <span>{new Date(mem.created_at).toLocaleDateString()}</span>}
-              {mem.score != null && <span>Score: {mem.score.toFixed(2)}</span>}
+      {stats && (
+        <div className="grid grid-cols-4 gap-3">
+          {[
+            { label: "Memories", value: stats.memories },
+            { label: "Entities", value: stats.entities },
+            { label: "Relationships", value: stats.relationships },
+            { label: "Summaries", value: stats.summaries },
+          ].map((s) => (
+            <div key={s.label} className="bg-bg rounded-[14px] border border-border-subtle p-3 text-center">
+              <div className="text-lg font-heading font-bold text-text-primary">{s.value}</div>
+              <div className="text-[11px] text-text-muted">{s.label}</div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <button onClick={() => { setView("list"); setSkip(0); }} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "list" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Memories</button>
+        <button onClick={() => setView("graph")} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "graph" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Graph</button>
+        <button
+          disabled={syncing}
+          onClick={async () => {
+            setSyncing(true); setSyncResult("");
+            try {
+              const res = await api<{ ok: boolean; chats_queued: number }>("/api/memory/sync", { method: "POST" });
+              setSyncResult(`Queued ${res.chats_queued} chats for extraction`);
+              setTimeout(() => { loadMemories(); loadGraph(); api<typeof stats>("/api/admin/memory/stats").then(setStats); }, 15000);
+            } catch { setSyncResult("Sync failed"); }
+            setSyncing(false);
+          }}
+          className="px-3 py-1 rounded-pill text-xs font-medium bg-status-success-fill/20 text-status-success-text hover:bg-status-success-fill/30 transition-colors disabled:opacity-50"
+        >{syncing ? "Syncing..." : "Sync Memories"}</button>
+        {syncResult && <span className="text-[11px] text-status-success-text">{syncResult}</span>}
+        {stats && stats.users.length > 0 && (
+          <select value={userFilter} onChange={(e) => { setUserFilter(e.target.value); setSkip(0); }} className="ml-auto bg-bg border border-border-subtle rounded-pill px-3 py-1 text-xs text-text-primary">
+            <option value="">All users</option>
+            {stats.users.map((u) => <option key={u} value={u}>{u}</option>)}
+          </select>
+        )}
       </div>
+
+      {loading ? (
+        <p className="text-sm text-text-muted text-center py-8">Loading...</p>
+      ) : view === "list" ? (
+        <>
+          {memories.length === 0 ? (
+            <p className="text-sm text-text-muted text-center py-8">No memories stored yet</p>
+          ) : (
+            <div className="space-y-2">
+              {memories.map((mem) => (
+                <div key={mem.id} className="bg-bg rounded-[14px] border border-border-subtle p-3">
+                  <p className="text-sm text-text-primary leading-relaxed">{mem.content}</p>
+                  <div className="flex items-center gap-3 mt-2 text-[11px] text-text-muted">
+                    <span className="px-2 py-0.5 rounded-pill bg-indigo-500/15 text-indigo-400">{mem.user_id}</span>
+                    {mem.source_chat_id && <span>Chat: {mem.source_chat_id.slice(0, 8)}</span>}
+                    {mem.created_at && <span>{new Date(mem.created_at).toLocaleDateString()}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {total > limit && (
+            <div className="flex items-center justify-between text-sm text-text-muted">
+              <span>{total} memories</span>
+              <div className="flex gap-2">
+                <button onClick={() => setSkip(Math.max(0, skip - limit))} disabled={skip === 0} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Prev</button>
+                <button onClick={() => setSkip(skip + limit)} disabled={skip + limit >= total} className="px-3 py-1 rounded-pill bg-bg border border-border-subtle disabled:opacity-40">Next</button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="bg-bg rounded-[20px] border border-border-subtle p-4" style={{ minHeight: 400 }}>
+          {graphData.nodes.length === 0 ? (
+            <p className="text-sm text-text-muted text-center py-8">No graph data</p>
+          ) : (
+            <svg viewBox="0 0 800 500" className="w-full" style={{ height: 450 }}>
+              <defs>
+                <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+                  <polygon points="0 0, 8 3, 0 6" fill="var(--text-muted)" opacity="0.4" />
+                </marker>
+              </defs>
+              {(() => {
+                const nodeMap = new Map(graphData.nodes.map((n, i) => {
+                  const angle = (2 * Math.PI * i) / graphData.nodes.length;
+                  const rx = 320, ry = 180;
+                  return [n.id, { ...n, x: 400 + rx * Math.cos(angle), y: 250 + ry * Math.sin(angle) }];
+                }));
+                return (
+                  <>
+                    {graphData.edges.map((e, i) => {
+                      const src = nodeMap.get(e.source);
+                      const tgt = nodeMap.get(e.target);
+                      if (!src || !tgt) return null;
+                      return <line key={i} x1={src.x} y1={src.y} x2={tgt.x} y2={tgt.y} stroke="var(--text-muted)" strokeOpacity="0.25" strokeWidth="1" markerEnd="url(#arrowhead)" />;
+                    })}
+                    {[...nodeMap.values()].map((n) => (
+                      <g key={n.id}>
+                        <circle cx={n.x} cy={n.y} r={n.type === "entity" ? 10 : 7} fill={nodeColors[n.type] || "#6366f1"} opacity="0.85" />
+                        <title>{n.type}: {n.label}</title>
+                        <text x={n.x} y={n.y + 18} textAnchor="middle" fill="var(--text-muted)" fontSize="8" opacity="0.7">
+                          {n.label.length > 20 ? n.label.slice(0, 20) + "…" : n.label}
+                        </text>
+                      </g>
+                    ))}
+                  </>
+                );
+              })()}
+            </svg>
+          )}
+          <div className="flex items-center justify-center gap-6 mt-2 text-[11px] text-text-muted">
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ background: "#6366f1" }} /> Memory</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ background: "#f59e0b" }} /> Entity</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ background: "#10b981" }} /> Summary</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -958,20 +1071,53 @@ function LogsTab({ timeRange }: { timeRange: string }) {
   );
 }
 
+interface ActivityEvent {
+  id: string;
+  user_id: string;
+  username: string;
+  event_type: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+const EVENT_LABELS: Record<string, { label: string; color: string }> = {
+  chat_message: { label: "Chat", color: "bg-btn-primary/20 text-btn-primary" },
+  login: { label: "Login", color: "bg-status-success-fill/20 text-status-success-text" },
+  logout: { label: "Logout", color: "bg-status-warning-fill/20 text-status-warning-text" },
+  signup: { label: "Signup", color: "bg-status-info-fill/20 text-status-info-text" },
+  admin_user_update: { label: "Admin", color: "bg-status-danger-fill/20 text-status-danger-text" },
+  admin_reset_password: { label: "Admin", color: "bg-status-danger-fill/20 text-status-danger-text" },
+  admin_delete_user: { label: "Admin", color: "bg-status-danger-fill/20 text-status-danger-text" },
+  admin_set_instinct: { label: "Admin", color: "bg-status-warning-fill/20 text-status-warning-text" },
+};
+
 function AnalyticsTab({ timeRange }: { timeRange: string }) {
   const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [userStats, setUserStats] = useState<{ user_id: string; username: string; messages: number; chats: number; last_active: string }[]>([]);
+  const [activities, setActivities] = useState<ActivityEvent[]>([]);
+  const [activitiesTotal, setActivitiesTotal] = useState(0);
+  const [view, setView] = useState<"overview" | "users" | "activities">("overview");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
     const params = timeRange ? `?preset=${timeRange}` : "";
-    api<Record<string, unknown>>(`/api/admin/analytics${params}`).then(setData).catch(() => {}).finally(() => setLoading(false));
+    Promise.all([
+      api<Record<string, unknown>>(`/api/admin/analytics${params}`).catch(() => null),
+      api<{ users: typeof userStats }>(`/api/admin/analytics/users${params}`).catch(() => ({ users: [] })),
+      api<{ events: ActivityEvent[]; total: number }>(`/api/admin/analytics/activities${params}`).catch(() => ({ events: [], total: 0 })),
+    ]).then(([overview, users, acts]) => {
+      if (overview) setData(overview);
+      setUserStats(users?.users || []);
+      setActivities(acts?.events || []);
+      setActivitiesTotal(acts?.total || 0);
+    }).finally(() => setLoading(false));
   }, [timeRange]);
 
   if (loading) return <div className="text-text-muted text-sm text-center py-12">Loading...</div>;
   if (!data) return <div className="text-text-muted text-sm text-center py-12">No analytics data</div>;
 
-  const chartData = (data.activity_chart || []) as { date: string; events: number }[];
+  const chartData = (data.activity_chart || []) as { date: string; events: number; active_users?: number }[];
   const modelUsage = (data.model_usage || []) as { model: string; requests: number; percent: number }[];
   const maxEvents = Math.max(...chartData.map((d) => d.events), 1);
 
@@ -983,35 +1129,119 @@ function AnalyticsTab({ timeRange }: { timeRange: string }) {
         <StatCard label="Active Today" value={Number(data.active_today || 0)} />
         <StatCard label="Online Now" value={Number(data.online_now || 0)} />
       </div>
-      {chartData.length > 0 && (
+
+      <div className="flex items-center gap-2">
+        <button onClick={() => setView("overview")} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "overview" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Overview</button>
+        <button onClick={() => setView("users")} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "users" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Users</button>
+        <button onClick={() => setView("activities")} className={`px-3 py-1 rounded-pill text-xs font-medium transition-colors ${view === "activities" ? "bg-btn-primary/15 text-btn-primary" : "text-text-muted"}`}>Activities ({activitiesTotal})</button>
+      </div>
+
+      {view === "activities" ? (
         <div>
-          <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Activity</h3>
-          <div className="bg-bg rounded-[16px] border border-border-subtle p-4">
-            <div className="flex items-end gap-1 h-32">
-              {chartData.slice(-30).map((d) => (
-                <div key={d.date} className="flex-1" title={`${d.date}: ${d.events}`}>
-                  <div className="w-full bg-btn-primary/40 rounded-t-sm transition-all min-h-[2px]" style={{ height: `${(d.events / maxEvents) * 100}%` }} />
-                </div>
-              ))}
+          <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Recent Activities ({activitiesTotal} total)</h3>
+          {activities.length === 0 ? (
+            <p className="text-sm text-text-muted text-center py-8">No activity data yet. Activities are recorded when users chat, log in, or perform admin actions.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-[60vh] overflow-y-auto">
+              {activities.map(e => {
+                const info = EVENT_LABELS[e.event_type] || { label: e.event_type, color: "bg-bg text-text-muted" };
+                return (
+                  <div key={e.id} className="bg-bg rounded-[12px] border border-border-subtle px-3 py-2.5 flex items-center gap-3">
+                    <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-pill shrink-0 ${info.color}`}>
+                      {info.label}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-text-primary font-medium truncate">{e.username || e.user_id.slice(0, 8)}</span>
+                        {e.event_type === "chat_message" && e.details?.model ? (
+                          <span className="text-[10px] text-text-muted font-mono">{String(e.details.model)}</span>
+                        ) : null}
+                        {e.event_type === "chat_message" && e.details?.tokens_per_second ? (
+                          <span className="text-[10px] text-text-muted">{Number(e.details.tokens_per_second).toFixed(1)} tok/s</span>
+                        ) : null}
+                        {e.event_type === "login" && e.details?.ip ? (
+                          <span className="text-[10px] text-text-muted">{String(e.details.ip)}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-text-muted shrink-0">{e.created_at ? new Date(e.created_at).toLocaleString() : ""}</span>
+                  </div>
+                );
+              })}
             </div>
-            <div className="flex justify-between text-[10px] text-text-muted mt-1">
-              <span>{chartData[0]?.date}</span><span>{chartData[chartData.length - 1]?.date}</span>
-            </div>
-          </div>
+          )}
         </div>
-      )}
-      {modelUsage.length > 0 && (
-        <div>
-          <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Model Usage</h3>
-          <div className="space-y-2">
-            {modelUsage.map((m) => (
-              <div key={m.model} className="flex items-center gap-3">
-                <span className="text-sm text-text-primary w-32 truncate">{m.model}</span>
-                <div className="flex-1 bg-bg-surface rounded-pill h-4 overflow-hidden"><div className="h-full bg-btn-primary/60 rounded-pill transition-all" style={{ width: `${m.percent}%` }} /></div>
-                <span className="text-xs text-text-muted w-20 text-right">{m.percent}% ({m.requests})</span>
+      ) : view === "overview" ? (
+        <>
+          {chartData.length > 0 && (
+            <div>
+              <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Activity</h3>
+              <div className="bg-bg rounded-[16px] border border-border-subtle p-4">
+                <div className="flex items-end gap-1 h-32">
+                  {chartData.slice(-30).map((d) => (
+                    <div key={d.date} className="flex-1 h-full group relative flex items-end" title={`${d.date}: ${d.events} events${d.active_users ? `, ${d.active_users} users` : ""}`}>
+                      <div className="w-full bg-btn-primary group-hover:bg-btn-primary-hover rounded-t-sm transition-all" style={{ height: `${Math.max((d.events / maxEvents) * 100, 6)}%` }} />
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between text-[10px] text-text-muted mt-1">
+                  <span>{chartData[0]?.date}</span><span>{chartData[chartData.length - 1]?.date}</span>
+                </div>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
+          {modelUsage.length > 0 && (
+            <div>
+              <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">Model Usage</h3>
+              <div className="space-y-2">
+                {modelUsage.map((m) => (
+                  <div key={m.model} className="flex items-center gap-3">
+                    <span className="text-sm text-text-primary w-32 truncate">{m.model}</span>
+                    <div className="flex-1 bg-bg-surface rounded-pill h-4 overflow-hidden"><div className="h-full bg-btn-primary/60 rounded-pill transition-all" style={{ width: `${m.percent}%` }} /></div>
+                    <span className="text-xs text-text-muted w-20 text-right">{m.percent}% ({m.requests})</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div>
+          <h3 className="text-sm font-heading font-semibold text-text-primary mb-3">User Activity</h3>
+          {userStats.length === 0 ? (
+            <p className="text-sm text-text-muted text-center py-8">No user activity data</p>
+          ) : (
+            <div className="space-y-2">
+              {userStats.map((u, i) => {
+                const maxMsg = userStats[0]?.messages || 1;
+                return (
+                  <div key={u.user_id} className="bg-bg rounded-[14px] border border-border-subtle px-4 py-3 flex items-center gap-4">
+                    <span className="text-xs text-text-muted w-5 text-right font-mono">{i + 1}</span>
+                    <div className="w-8 h-8 rounded-pill bg-btn-primary/15 flex items-center justify-center shrink-0">
+                      <span className="text-btn-primary text-xs font-bold">{(u.username || "?").charAt(0).toUpperCase()}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-text-primary">{u.username || u.user_id.slice(0, 8)}</span>
+                        {u.last_active && (
+                          <span className="text-[10px] text-text-muted">Last: {new Date(u.last_active).toLocaleDateString()}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <div className="flex-1 bg-bg-surface rounded-pill h-2 overflow-hidden">
+                          <div className="h-full bg-btn-primary/50 rounded-pill transition-all" style={{ width: `${(u.messages / maxMsg) * 100}%` }} />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-heading font-bold text-text-primary">{u.messages}</div>
+                      <div className="text-[10px] text-text-muted">{u.chats} chats</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

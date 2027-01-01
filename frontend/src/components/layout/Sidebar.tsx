@@ -6,7 +6,7 @@ import { Logo } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import {
   IconPlus, IconChevronLeft, IconLogout, IconUser,
-  IconSettings, IconSearch, IconPlug, IconBrain, IconShield, IconSun, IconMoon,
+  IconSettings, IconSearch, IconPlug, IconBrain, IconShield, IconSun, IconMoon, IconCalendar,
 } from "@/components/icons";
 
 interface SidebarProps {
@@ -106,6 +106,7 @@ export function Sidebar({ collapsed, onToggle, onNewChat, onNavigate, onSelectCh
         <nav className="flex-1 px-2.5 py-1 overflow-y-auto space-y-0.5 scrollbar-thin">
           <SidebarItem icon={<IconPlug size={16} />} label="Plugins" active={currentPage === "plugins"} onClick={() => onNavigate("plugins")} />
           <SidebarItem icon={<IconBrain size={16} />} label="Memory" active={currentPage === "memory"} onClick={() => onNavigate("memory")} />
+          <SidebarItem icon={<IconCalendar size={16} />} label="Tasks" active={currentPage === "tasks"} onClick={() => onNavigate("tasks")} />
           {user?.role === "admin" && (
             <SidebarItem icon={<IconShield size={16} />} label="Admin Panel" active={currentPage === "admin"} onClick={() => onNavigate("admin")} />
           )}

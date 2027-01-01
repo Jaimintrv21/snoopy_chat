@@ -74,6 +74,8 @@ class User:
         d = self.to_public_dict()
         d.update({
             "email": self.email,
+            "avatar": self.avatar,
+            "settings": self.settings,
             "temp_password": self.temp_password,
             "suspended_until": self.suspended_until.isoformat() if self.suspended_until else None,
             "created_at": self.created_at.isoformat(),

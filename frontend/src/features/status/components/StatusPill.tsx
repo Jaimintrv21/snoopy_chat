@@ -67,7 +67,7 @@ export function StatusPill() {
   const totalBusy = (status?.chat.busy.length ?? 0) + (status?.coding.busy.length ?? 0);
 
   return (
-    <div className="fixed right-3 top-3 z-40 max-sm:right-2 max-sm:top-2" ref={panelRef}>
+    <div className="fixed right-3 top-14 z-40 max-sm:right-2 max-sm:top-12" ref={panelRef}>
       <button
         onClick={() => setExpanded(true)}
         className="flex items-center gap-2.5 px-4 py-2.5 max-sm:px-3 max-sm:py-2 rounded-pill bg-bg-surface border border-border-subtle shadow-lg text-xs whitespace-nowrap status-pill-gpu"

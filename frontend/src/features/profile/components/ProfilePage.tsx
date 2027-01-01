@@ -54,7 +54,11 @@ export function ProfilePage() {
   async function handleAvatarDelete() {
     try {
       await fetch("/api/auth/avatar", { method: "DELETE", credentials: "same-origin" });
+      setSelectedAvatar("");
       setAvatarKey((k) => k + 1);
+      await checkAuth();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
     } catch {}
   }
 
@@ -137,6 +141,7 @@ export function ProfilePage() {
               username={user?.username || ""}
               avatarUrl={selectedAvatar || undefined}
               size={64}
+              cacheBust={avatarKey}
             />
             <button
               onClick={() => avatarInputRef.current?.click()}

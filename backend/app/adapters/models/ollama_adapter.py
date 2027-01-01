@@ -38,8 +38,12 @@ class OllamaAdapter(LLMProvider):
                 "temperature": opts.temperature,
                 "top_p": opts.top_p,
                 "num_predict": opts.max_tokens,
+                "num_ctx": opts.num_ctx,
+                "num_gpu": opts.num_gpu,
             },
         }
+        if opts.use_flash_attention:
+            payload["options"]["flash_attn"] = True
         if opts.tools:
             payload["tools"] = opts.tools
         if opts.stop:
@@ -51,7 +55,13 @@ class OllamaAdapter(LLMProvider):
 
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as resp:
-                resp.raise_for_status()
+                if resp.status_code != 200:
+                    await resp.aread()
+                    body = resp.text[:200]
+                    log.error("Ollama HTTP %s: %s", resp.status_code, body,
+                             extra={"component": "model", "event": "ollama_error", "model": model})
+                    yield StreamChunk(text=f"\n[Model error: {resp.status_code}] {body}", done=True)
+                    return
                 async for line in resp.aiter_lines():
                     if not line.strip():
                         continue
